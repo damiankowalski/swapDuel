@@ -1,4 +1,4 @@
-# Dependabot opens pull requests for newer versions; Damian reviews and merges them.
+# Dependabot opens pull requests for newer versions; the agent or Damian reviews and merges them (ADR-017).
 version: 2
 updates:
   - package-ecosystem: npm
