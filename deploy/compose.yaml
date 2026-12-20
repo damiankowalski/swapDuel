@@ -47,7 +47,7 @@ services:
 
   cloudflared:
     # Pinned; update deliberately (a release at least two weeks old). Dependabot proposes updates with a 14-day cooldown.
-    image: cloudflare/cloudflared:2026.11.2
+    image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
     <<: *hardening
     tmpfs: [/tmp]
