@@ -237,6 +237,13 @@ function toast(text: string): void {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
 }
 
+/** A message that stays until it is replaced or cleared (connection trouble during a match). */
+function notice(text: string | null): void {
+  const el = byId('notice');
+  el.textContent = text ?? '';
+  el.classList.toggle('hidden', text === null);
+}
+
 function setStatus(id: string, text: string): void {
   byId(id).textContent = text;
 }
@@ -259,6 +266,8 @@ async function refreshServerStatus(): Promise<void> {
   }
 }
 void refreshServerStatus();
+// Closing the tab or leaving the page is leaving the match: the opponent should not wait for a reconnect.
+addEventListener('pagehide', () => session?.leave());
 setInterval(() => void refreshServerStatus(), 5000);
 
 function backToLobby(message = ''): void {
@@ -272,6 +281,7 @@ function backToLobby(message = ''): void {
   startEl.classList.add('hidden');
   byId('over').classList.add('hidden');
   byId('countdown').classList.add('hidden');
+  notice(null);
   byId('netStats').classList.add('hidden');
   byId('lobby').classList.remove('hidden');
   showPanel('choice');
@@ -291,7 +301,7 @@ async function openSession(panel: 'hostStatus' | 'joinStatus'): Promise<OnlineSe
           setStatus('hostStatus', 'Waiting for a player...');
         } else setStatus('joinStatus', 'Joined!');
       },
-      onStart: (you, opp, go, map) => startOnline(you, opp, go, map),
+      onStart: (you, opp, go, map, score) => startOnline(you, opp, go, map, score),
       onOver: (score, winner) => showOver(score, winner),
       onRematchWanted: () => setStatus('overStatus', 'Your opponent wants a rematch!'),
       onSnapshot: (tick, score, events) => onSnapshot(tick, score, events),
@@ -304,6 +314,9 @@ async function openSession(panel: 'hostStatus' | 'joinStatus'): Promise<OnlineSe
       },
       onEnd: (reason) => backToLobby(END_TEXT[reason]),
       onClosed: () => backToLobby('Connection to the server lost.'),
+      onReconnecting: () => notice('Connection lost. Reconnecting...'),
+      onOpponentAway: (seconds) =>
+        notice(`Your opponent's connection dropped. Waiting up to ${Math.ceil(seconds)} s for them to come back...`),
     },
     lag,
   );
@@ -415,7 +428,7 @@ function startBot(): void {
   enterGame('Training vs bot — <span class="you">blue</span> is you, you see through <span class="enemy">red</span>\'s eyes.');
 }
 
-function startOnline(you: Pose, opp: Pose, go: number, map: MapId): void {
+function startOnline(you: Pose, opp: Pose, go: number, map: MapId, score: [number, number]): void {
   mode = 'online';
   setArena(MAPS[map]);
   countdownEnd = performance.now() + go * 1000;
@@ -427,7 +440,11 @@ function startOnline(you: Pose, opp: Pose, go: number, map: MapId): void {
   camX.reset();
   camZ.reset();
   if (showNetStats) byId('netStats').classList.remove('hidden');
+  notice(null);
   enterGame('Online — you steer <span class="you">blue</span>, you see through <span class="enemy">red</span>\'s eyes.');
+  // A match resumed after a reconnect keeps its score.
+  [myScore, oppScore] = score;
+  updateScoreboard();
 }
 
 function updateScoreboard(): void {

@@ -5,7 +5,7 @@ import { MOVE_SPEED, START_AMMO, THROW_COOLDOWN } from '../shared/constants.ts';
 import { KEY_FIRE, KEY_FORWARD, TICK_DT } from '../shared/protocol.ts';
 import { seededRng } from '../shared/rng.ts';
 import { MAPS } from '../shared/maps.ts';
-import { Match, MAX_QUEUED_INPUTS } from './match.ts';
+import { Match, MAX_QUEUED_INPUTS, RESYNC_SEQ_GAP } from './match.ts';
 
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 
@@ -186,4 +186,34 @@ test('walking into the moat\'s ditch gives the opponent a point and respawns the
   const ev = m.snapshot(1).ev.map((e) => e.k);
   assert.deepEqual(ev.slice(0, 2), ['fall', 'spawn']);
   assert.deepEqual(m.snapshot(0).ev.find((e) => e.k === 'fall'), { k: 'fall', who: 'opp' });
+});
+
+test('a resync after a reconnect keeps positions and score, clears snowballs and restarts the countdown', () => {
+  const m = facingDuel();
+  let seq = throwOnce(m, 0, 0);
+  assert.equal(m.snowballs.length, 1);
+  m.score[1] = 3;
+  const pose = m.pose(0);
+  const tick = m.tick;
+  m.resync(1);
+  assert.equal(m.snowballs.length, 0);
+  assert.deepEqual(m.score, [0, 3]);
+  assert.deepEqual(m.pose(0), pose);
+  assert.equal(m.goTick, tick + Math.round(1 / TICK_DT));
+
+  // Each seat continues from a fresh sequence well above anything sent before.
+  const next = m.nextSeq(0);
+  assert.equal(next, seq - 1 + 1 + RESYNC_SEQ_GAP);
+  assert.equal(m.nextSeq(1), RESYNC_SEQ_GAP);
+  // An input still in flight from before the pause is dropped quietly, not a protocol violation.
+  assert.equal(m.pushInput(0, seq++, KEY_FORWARD), true);
+  assert.equal(m.players[0].queue.length, 0);
+  // The fresh sequence is accepted and must grow from there.
+  assert.equal(m.pushInput(0, next, KEY_FORWARD), true);
+  assert.equal(m.pushInput(0, next, KEY_FORWARD), false);
+  // During the new countdown inputs are acknowledged but do not move anyone.
+  m.step();
+  assert.equal(m.players[0].ack, next);
+  assert.deepEqual(m.pose(0), pose);
+  assert.ok(m.idleSeconds(0) <= 0, 'idle time restarts at the new go');
 });

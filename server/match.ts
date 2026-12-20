@@ -22,6 +22,11 @@ export const MAX_QUEUED_INPUTS = 4;
 /** Snowballs in the air at once, both players together; more would mean a bug or abuse. */
 export const MAX_SNOWBALLS = 64;
 const MAX_EVENTS = 32;
+/**
+ * After a reconnect the input sequence jumps ahead by this much (about 33 s of input), so inputs still in flight
+ * from before the pause are recognised as stale and dropped instead of breaking the "sequence grows" rule.
+ */
+export const RESYNC_SEQ_GAP = 1000;
 
 export type Seat = 0 | 1;
 
@@ -29,6 +34,8 @@ interface MatchPlayer {
   state: PlayerState;
   queue: Array<{ s: number; k: number }>;
   lastQueuedSeq: number;
+  /** Inputs below this sequence number were sent before the last resync and are dropped. */
+  minSeq: number;
   ack: number;
   thrower: Thrower;
   events: GameEvent[];
@@ -43,6 +50,7 @@ function newPlayer(spawn: Pose): MatchPlayer {
     state: { pos: { x: spawn.x, z: spawn.z }, yaw: spawn.yaw, pitch: 0 },
     queue: [],
     lastQueuedSeq: -1,
+    minSeq: 0,
     ack: -1,
     thrower: createThrower(),
     events: [],
@@ -62,8 +70,8 @@ export class Match {
   readonly snowballs: Snowball[] = [];
   private nextBallId = 1;
   private readonly rng: Rng;
-  /** First tick at which inputs count; before it the countdown runs. */
-  readonly goTick: number;
+  /** First tick at which inputs count; before it the countdown runs (again after a resync). */
+  goTick: number;
   /** The seat that reached WIN_SCORE, once someone has. The match does not step after that. */
   winner: Seat | null = null;
 
@@ -80,6 +88,7 @@ export class Match {
   /** Queues an input. Returns false when `s` does not grow (a protocol violation). */
   pushInput(seat: Seat, s: number, k: number): boolean {
     const p = this.players[seat];
+    if (s < p.minSeq) return true; // sent before a resync: stale, dropped
     if (s <= p.lastQueuedSeq) return false;
     p.lastQueuedSeq = s;
     p.queue.push({ s, k });
@@ -167,6 +176,30 @@ export class Match {
   private emit(seat: Seat, e: GameEvent): void {
     const list = this.players[seat].events;
     if (list.length < MAX_EVENTS) list.push(e);
+  }
+
+  /**
+   * Restarts play after a pause (a reconnect): snowballs in the air are gone, queued inputs are dropped, a new
+   * countdown of `countdown` seconds runs, and each seat continues from a fresh input sequence (see `nextSeq`).
+   * Positions, score and snowball stocks are kept.
+   */
+  resync(countdown: number): void {
+    this.snowballs.length = 0;
+    this.goTick = this.tick + Math.round(countdown / TICK_DT);
+    for (const p of this.players) {
+      const base = Math.max(p.lastQueuedSeq, p.ack) + 1 + RESYNC_SEQ_GAP;
+      p.queue = [];
+      p.events = [];
+      p.minSeq = base;
+      p.lastQueuedSeq = base - 1;
+      p.ack = base - 1;
+      p.lastActiveTick = this.goTick;
+    }
+  }
+
+  /** The first input sequence number the seat's client should send (after a start or a resync). */
+  nextSeq(seat: Seat): number {
+    return this.players[seat].minSeq;
   }
 
   pose(seat: Seat): Pose {

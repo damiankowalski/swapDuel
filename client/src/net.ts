@@ -22,14 +22,22 @@ import {
 export interface SessionHandlers {
   onRoom(code: string, seat: 0 | 1): void;
   /** A match or a rematch starts after a countdown of `go` seconds. */
-  onStart(you: Pose, opp: Pose, go: number, map: MapId): void;
+  onStart(you: Pose, opp: Pose, go: number, map: MapId, score: [number, number]): void;
   onOver(score: [number, number], winner: 'you' | 'opp'): void;
   onRematchWanted(): void;
   onSnapshot(tick: number, score: [number, number], events: GameEvent[]): void;
   onReject(reason: RejectReason): void;
   onEnd(reason: EndReason): void;
   onClosed(): void;
+  /** Our connection dropped during a match; the session is trying to get the seat back. */
+  onReconnecting(): void;
+  /** The opponent's connection dropped: the match is paused for up to `seconds`. */
+  onOpponentAway(seconds: number): void;
 }
+
+/** How long the client keeps trying to get its seat back (a bit longer than the server's default hold). */
+export const RECONNECT_WINDOW_MS = 20_000;
+const RECONNECT_RETRY_MS = 1000;
 
 export interface NetStats {
   rttMs: number;
@@ -91,6 +99,13 @@ export class OnlineSession {
   private readonly sentAt = new Map<number, number>();
   private rtt = 0;
   private finished = false;
+  /** The room and the secret that lets us take our seat back after a dropped connection. */
+  private code: string | null = null;
+  private token: string | null = null;
+  /** A match is running (started, not over): only then is a dropped connection resumed. */
+  private inMatch = false;
+  /** Retrying until this time (performance.now() ms), or null when connected. */
+  private reconnectUntil: number | null = null;
   /** Local copy of the throwing rules, so our own snowballs leave the hand at once. The server's stock is the truth. */
   private thrower = createThrower();
   /** Inputs not yet acknowledged that threw a snowball. */
@@ -107,39 +122,78 @@ export class OnlineSession {
 
   /** Opens the socket and completes the handshake; resolves false if the server cannot be reached. */
   connect(): Promise<boolean> {
-    return new Promise((resolve) => {
-      const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-      const ws = new WebSocket(`${scheme}://${location.host}/ws`);
-      this.ws = ws;
-      let welcomed = false;
-      ws.onopen = () => this.send({ t: 'hello', v: PROTOCOL_VERSION });
-      ws.onmessage = (e) => {
-        if (typeof e.data !== 'string') return;
-        const text = e.data;
-        const deliver = () => {
-          const msg = parseServerMessage(text);
-          if (!msg) return;
-          if (msg.t === 'welcome' && !welcomed) {
-            welcomed = true;
-            resolve(true);
-            return;
-          }
-          this.handle(msg);
-        };
-        if (this.inLag) this.inLag.push(deliver);
-        else deliver();
+    return new Promise((resolve) => this.open(() => resolve(true), () => resolve(false)));
+  }
+
+  /** Opens a socket and sends `hello`; `onWelcome` runs after the server's welcome, `onFail` if it never comes. */
+  private open(onWelcome: () => void, onFail: () => void): void {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${scheme}://${location.host}/ws`);
+    this.ws = ws;
+    let welcomed = false;
+    ws.onopen = () => this.send({ t: 'hello', v: PROTOCOL_VERSION });
+    ws.onmessage = (e) => {
+      if (typeof e.data !== 'string') return;
+      const text = e.data;
+      const deliver = () => {
+        if (this.ws !== ws) return;
+        const msg = parseServerMessage(text);
+        if (!msg) return;
+        if (msg.t === 'welcome' && !welcomed) {
+          welcomed = true;
+          onWelcome();
+          return;
+        }
+        this.handle(msg);
       };
-      ws.onclose = () => {
-        const closed = () => {
-          if (!welcomed) resolve(false);
-          else if (!this.finished) this.handlers.onClosed();
-          this.finished = true;
-        };
-        // With simulated lag the close must not overtake messages still "in flight" (such as "end").
-        if (this.inLag) this.inLag.push(closed);
-        else closed();
+      if (this.inLag) this.inLag.push(deliver);
+      else deliver();
+    };
+    ws.onclose = () => {
+      const closed = () => {
+        if (this.ws !== ws || this.finished) return;
+        if (!welcomed) onFail();
+        else this.lost();
       };
-    });
+      // With simulated lag the close must not overtake messages still "in flight" (such as "end").
+      if (this.inLag) this.inLag.push(closed);
+      else closed();
+    };
+  }
+
+  /** The connection dropped: during a match try to take the seat back, otherwise give up. */
+  private lost(): void {
+    if (!this.inMatch || this.code === null || this.token === null) return this.giveUp();
+    // Stop predicting and sending until the server restarts the match with a new "start".
+    this.predictor = null;
+    if (this.reconnectUntil === null) {
+      const until = performance.now() + RECONNECT_WINDOW_MS;
+      this.reconnectUntil = until;
+      this.handlers.onReconnecting();
+      // A connection attempt can hang; give up at the deadline whatever it is doing.
+      setTimeout(() => {
+        if (this.reconnectUntil === until) this.giveUp();
+      }, RECONNECT_WINDOW_MS + 100);
+    }
+    this.retry();
+  }
+
+  private retry(): void {
+    if (this.finished) return;
+    if (this.reconnectUntil !== null && performance.now() > this.reconnectUntil) return this.giveUp();
+    const code = this.code!;
+    const token = this.token!;
+    this.open(
+      () => this.send({ t: 'resume', code, token }),
+      () => setTimeout(() => this.retry(), RECONNECT_RETRY_MS),
+    );
+  }
+
+  private giveUp(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.ws?.close();
+    this.handlers.onClosed();
   }
 
   create(map: MapId): void {
@@ -204,20 +258,33 @@ export class OnlineSession {
   private handle(msg: ServerMessage): void {
     switch (msg.t) {
       case 'room':
+        this.code = msg.code;
+        this.token = msg.token;
+        if (this.reconnectUntil !== null) {
+          // Our seat is back; a "wait" (the opponent is away too) or a "start" follows.
+          this.reconnectUntil = null;
+          return;
+        }
         this.handlers.onRoom(msg.code, msg.seat);
         return;
+      case 'wait':
+        this.predictor = null;
+        this.handlers.onOpponentAway(msg.s);
+        return;
       case 'start':
-        // A rematch starts from tick 0 again: everything per match is reset.
-        this.predictor = new Predictor(msg.you, MAPS[msg.map]);
+        // A rematch starts from tick 0 again, a resumed match from where it paused: everything local is reset.
+        this.inMatch = true;
+        this.predictor = new Predictor(msg.you, MAPS[msg.map], msg.seq);
         this.interp = new SnapshotInterpolator();
         this.thrower = createThrower();
         this.pendingThrows.clear();
         this.sentAt.clear();
         this.serverAmmo = this.thrower.ammo;
         this.interp.push(msg.tick, msg.opp, true, nowSec());
-        this.handlers.onStart(msg.you, msg.opp, msg.go, msg.map);
+        this.handlers.onStart(msg.you, msg.opp, msg.go, msg.map, msg.score);
         return;
       case 'over':
+        this.inMatch = false;
         this.handlers.onOver(msg.score, msg.winner);
         return;
       case 'rematch':
@@ -241,6 +308,8 @@ export class OnlineSession {
         return;
       }
       case 'reject':
+        // A refused resume: the seat is gone (the hold ran out or the room closed).
+        if (this.reconnectUntil !== null) return this.giveUp();
         this.handlers.onReject(msg.reason);
         return;
       case 'end':

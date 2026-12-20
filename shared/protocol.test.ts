@@ -60,7 +60,7 @@ test('status responses are validated', () => {
 test('protocol v3: rematch, start with countdown, over', () => {
   assert.deepEqual(parseClientMessage('{"t":"rematch"}'), { t: 'rematch' });
   assert.equal(parseClientMessage('{"t":"rematch","x":1}'), null);
-  const start = { t: 'start', tick: 0, you: { x: 0, z: 6, yaw: 0 }, opp: { x: 0, z: -6, yaw: 3 }, go: 3, map: 'classic' };
+  const start = { t: 'start', tick: 0, you: { x: 0, z: 6, yaw: 0 }, opp: { x: 0, z: -6, yaw: 3 }, go: 3, map: 'classic', score: [0, 0], seq: 0 };
   assert.deepEqual(parseServerMessage(JSON.stringify(start)), start);
   assert.equal(parseServerMessage(JSON.stringify({ ...start, go: -1 })), null);
   assert.deepEqual(parseServerMessage('{"t":"over","score":[10,7],"winner":"you"}'), { t: 'over', score: [10, 7], winner: 'you' });
@@ -72,8 +72,31 @@ test('protocol v4: arenas and falls', () => {
   assert.deepEqual(parseClientMessage('{"t":"create","map":"moat"}'), { t: 'create', map: 'moat' });
   assert.deepEqual(parseClientMessage('{"t":"create"}'), { t: 'create' });
   assert.equal(parseClientMessage('{"t":"create","map":"lava"}'), null);
-  const start = { t: 'start', tick: 0, you: { x: 0, z: 13, yaw: 0 }, opp: { x: 0, z: -6, yaw: 3 }, go: 3, map: 'moat' };
+  const start = { t: 'start', tick: 0, you: { x: 0, z: 13, yaw: 0 }, opp: { x: 0, z: -6, yaw: 3 }, go: 3, map: 'moat', score: [0, 0], seq: 0 };
   assert.deepEqual(parseServerMessage(JSON.stringify(start)), start);
   assert.equal(parseServerMessage(JSON.stringify({ ...start, map: 'lava' })), null);
   assert.equal(parseServerMessage(JSON.stringify({ ...start, you: { x: 0, z: 16, yaw: 0 } })), null);
+});
+
+test('protocol v5: resume tokens, resume, wait, start with score and sequence', () => {
+  const token = '0123456789abcdef0123456789abcdef';
+  assert.deepEqual(parseClientMessage(JSON.stringify({ t: 'resume', code: 'ABCDE', token })), { t: 'resume', code: 'ABCDE', token });
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'resume', code: 'ABCDE', token: token.toUpperCase() })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'resume', code: 'ABCDE', token: token + '0' })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'resume', code: 'ABCDE' })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'resume', code: 'abcde', token })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'resume', code: 'ABCDE', token, x: 1 })), null);
+
+  assert.deepEqual(parseServerMessage(JSON.stringify({ t: 'room', code: 'ABCDE', seat: 1, token })), { t: 'room', code: 'ABCDE', seat: 1, token });
+  assert.equal(parseServerMessage(JSON.stringify({ t: 'room', code: 'ABCDE', seat: 1 })), null);
+
+  assert.deepEqual(parseServerMessage('{"t":"wait","s":15}'), { t: 'wait', s: 15 });
+  assert.equal(parseServerMessage('{"t":"wait","s":-1}'), null);
+  assert.equal(parseServerMessage('{"t":"wait"}'), null);
+
+  const start = { t: 'start', tick: 900, you: { x: 0, z: 6, yaw: 0 }, opp: { x: 0, z: -6, yaw: 3 }, go: 3, map: 'classic', score: [4, 7], seq: 1912 };
+  assert.deepEqual(parseServerMessage(JSON.stringify(start)), start);
+  assert.equal(parseServerMessage(JSON.stringify({ ...start, score: [4] })), null);
+  assert.equal(parseServerMessage(JSON.stringify({ ...start, seq: -1 })), null);
+  assert.equal(parseServerMessage(JSON.stringify({ ...start, seq: undefined })), null);
 });

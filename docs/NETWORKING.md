@@ -29,7 +29,7 @@ Browser B ──wss://host/ws──┘                       └── room stat
   `MAX_ROOMS` (default `1`), `ALLOWED_ORIGINS` (comma-separated exact origins; required when `HOST` is not loopback;
   the local default allows ports 8080 and 5173), `CLIENT_IP_HEADER` (unset = use the socket address),
   `MAX_CONNECTIONS` (16), `MAX_CONNECTIONS_PER_IP` (4), `MAX_PENDING_HANDSHAKES` (8), and the timeouts below in
-  seconds (`HANDSHAKE_TIMEOUT_S`, `WAITING_ROOM_TIMEOUT_S`, `IDLE_TIMEOUT_S`, `HEARTBEAT_INTERVAL_S`, `MATCH_MAX_S`, `REMATCH_TIMEOUT_S`).
+  seconds (`HANDSHAKE_TIMEOUT_S`, `WAITING_ROOM_TIMEOUT_S`, `IDLE_TIMEOUT_S`, `HEARTBEAT_INTERVAL_S`, `MATCH_MAX_S`, `REMATCH_TIMEOUT_S`, `RECONNECT_HOLD_S`).
 
 ## 3. Connection lifecycle and handshake
 
@@ -41,8 +41,10 @@ Browser B ──wss://host/ws──┘                       └── room stat
    `version` (client shows "A new version is available - reload the page"), `busy`, `full`, `bad_code`, `timeout`,
    `protocol`.
 4. Client sends `create { map? }` (the arena: `classic` by default, or `moat`) or `join { code }`; server answers
-   `room { code, seat }` or `reject`.
-5. When the second player joins, the server starts the match at once: `start { tick, you, opp, go, map }` to both (the guest learns the arena here), where
+   `room { code, seat, token }` or `reject`. `token` is the seat's resume secret (§10).
+5. When the second player joins, the server starts the match at once: `start { tick, you, opp, go, map, score, seq }`
+   to both (the guest learns the arena here; `score` is `[yours, theirs]`, `seq` the first input sequence number,
+   0 at a start), where
    `go` is the countdown (3 s): until then inputs are acknowledged but nobody moves, throws or gets snowballs. (There
    is no `ready` step: until a player clicks the start screen, the client sends empty inputs, and the idle timeout
    covers a player who never starts.)
@@ -50,9 +52,10 @@ Browser B ──wss://host/ws──┘                       └── room stat
    sends `over { score, winner }` and stops the match, but keeps the room: each player may send `rematch {}`; the
    other one is told (`rematch {}`); when both asked, a new `start` follows (tick 0 again, countdown, fresh stock).
    Without both requests within 60 s the room closes (`end { reason: "room_expired" }`).
-7. `leave {}` or a closed socket ends the match (or the waiting rematch) for both; the server sends
-   `end { reason }` (`opponent_left`, `time_limit`, `idle`, `room_expired`, `server_shutdown`) and closes the
-   socket. A new game uses a new socket.
+7. `leave {}`, a protocol violation or a socket closed with 1001 ("going away": the tab closed) ends the match (or
+   the waiting rematch) for both; the server sends `end { reason }` (`opponent_left`, `time_limit`, `idle`,
+   `room_expired`, `server_shutdown`) and closes the socket. Any other dropped socket during a running match holds
+   the seat for a reconnect (§10). A new game uses a new socket.
 
 `PROTOCOL_VERSION` is an integer in `shared/protocol.ts`, bumped on every incompatible change. Client and server
 come from the same build (ADR-004), so a mismatch means a stale tab after a deployment.
@@ -74,7 +77,7 @@ come from the same build (ADR-004), so a mismatch means a stale tab after a depl
 | Heartbeat (ping every 5 s, no pong) | about 10 s | Terminate socket |
 | Match length | 20 min | End match (`time_limit`); normally 10 points come first |
 | Finished match waiting for a rematch | 60 s | Close room (`room_expired`) |
-| Seat held after a dropped socket | - | Not in P2: a dropped socket ends the match (§10) |
+| Seat held after a dropped socket in a running match | 15 s (`RECONNECT_HOLD_S`, 5-120) | Close room, the other player gets `opponent_left` (§10) |
 
 - Not implemented yet: a short per-IP cool-down for creating a room after one expired unused, so one client cannot
   hold the only slot by re-creating it forever. Not needed while the access gate is in front (ADR-009); required
@@ -160,9 +163,27 @@ list.
 
 ## 10. Reconnect
 
-**Not in P2** (ADR-012): a dropped socket ends the match for both, with a clear message. Planned for later: at
-`room` the server gives each seat a random 128-bit `resume` token (in memory only); a dropped seat is held for 15 s
-and the client reconnects with `hello` + `resume { code, token }`.
+Protocol v5 (ADR-018). A dropped connection no longer ends a running match.
+
+- **Token.** `room { code, seat, token }` gives each seat a random 128-bit token (32 hex digits, `crypto.randomBytes`),
+  kept only in the server's memory and the page's memory. A successful resume replaces it with a new one.
+- **Drop.** When a player's socket closes without `leave` (network loss, heartbeat timeout; not 1001 "going away")
+  while the match runs (started, not over), the server keeps the seat for `RECONNECT_HOLD_S` (15 s) and **pauses**
+  the match: no ticks, no snapshots, no idle or time-limit counting. The other player gets `wait { s }` (the hold in
+  seconds) and stops sending inputs. A drop in a waiting room or after `over` still closes the room as before.
+- **Resume.** The client retries every second for up to 20 s: a new socket, `hello`, then `resume { code, token }`.
+  The server answers `room { code, seat, token }` (the new token) or `reject { reason: "bad_code" }` (unknown room,
+  wrong token, match not running); wrong resumes count with wrong join codes (5 close the socket). If the old socket
+  still looks alive to the server (the client noticed the drop first), the resume replaces it and closes it.
+- **Restart.** Once both seats are connected again, the match goes on from where it paused: positions, score and
+  snowball stocks are kept; snowballs in the air are gone; a new 3 s countdown runs; both players get a fresh `start`
+  with the current `tick`, `score` and a new `seq`. The input sequence jumps ahead by 1000 (`RESYNC_SEQ_GAP`), so
+  inputs still in flight from before the pause are dropped quietly instead of breaking "`s` must grow". The pause
+  does not count towards the 20 min match limit.
+- **Both away.** Each seat has its own hold; the first one back gets `room`, then `wait { s }` with the other's
+  remaining hold. When any hold runs out, the room closes and whoever is connected gets `end { "opponent_left" }`.
+- **Not covered:** a page reload or a closed tab (the token lives only in the page), a drop on the end screen, a
+  server restart (all state is in memory).
 
 ## 11. Metrics
 
