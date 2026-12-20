@@ -22,7 +22,7 @@ const TICK_MS = 1000 / TICK_RATE;
 /** Input messages: bursts of 10, about 40 per second sustained (the client sends 30). */
 const INPUT_BURST = 10;
 const INPUT_RATE = 40;
-/** Everything else (hello, create, join, leave). */
+/** Everything else (hello, create, join, resume, rematch, leave). */
 const OTHER_BURST = 5;
 const OTHER_RATE = 5;
 const METRICS_INTERVAL_MS = 60_000;
@@ -188,6 +188,16 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
             if (r.reason === 'bad_code' && ++this.wrongCodes >= config.maxWrongCodes) this.fail(1008, 'wrong_codes');
             return;
           }
+          if (msg.t === 'resume') {
+            const r = rooms.resume(this, msg.code, msg.token, now());
+            if (r.ok) {
+              this.state = 'room';
+              return;
+            }
+            this.send({ t: 'reject', reason: r.reason });
+            if (++this.wrongCodes >= config.maxWrongCodes) this.fail(1008, 'wrong_codes');
+            return;
+          }
           if (msg.t === 'leave') return this.end();
           return this.fail(1008, 'protocol');
 
@@ -210,10 +220,13 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
       }
     }
 
-    onClose(): void {
+    onClose(code: number): void {
       this.leaveHandshake();
       this.state = 'closing';
-      rooms.leave(this);
+      // 1001 "going away": the browser closed the tab or left the page, so the token is gone with it.
+      // Any other close (network loss, heartbeat) may come back and the seat is held.
+      if (code === 1001) rooms.leave(this);
+      else rooms.drop(this, now());
       clients.delete(this);
     }
 
@@ -297,7 +310,7 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
       clients.add(client);
       ws.on('message', (data, isBinary) => client.onMessage(data, isBinary));
       ws.on('pong', () => (client.alive = true));
-      ws.on('close', () => client.onClose());
+      ws.on('close', (code) => client.onClose(code));
       ws.on('error', () => {
         count(metrics.closed, 'error');
         ws.terminate();

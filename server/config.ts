@@ -18,6 +18,8 @@ export interface Config {
   heartbeatIntervalMs: number;
   matchMaxMs: number;
   rematchTimeoutMs: number;
+  /** How long a dropped player's seat is held during a match. */
+  reconnectHoldMs: number;
   /** Countdown before a match (s); unset = the game's COUNTDOWN. Tests set 0. */
   countdownSeconds?: number;
   /** Folder with the built client (index.html). */
@@ -41,6 +43,7 @@ export const DEFAULTS: Omit<Config, 'allowedOrigins' | 'distDir'> = {
   heartbeatIntervalMs: 5_000,
   matchMaxMs: 20 * 60_000,
   rematchTimeoutMs: 60_000,
+  reconnectHoldMs: 15_000,
   log: true,
 };
 
@@ -95,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, distDir: string): Config {
     heartbeatIntervalMs: seconds(env, 'HEARTBEAT_INTERVAL_S', DEFAULTS.heartbeatIntervalMs, 1, 60),
     matchMaxMs: seconds(env, 'MATCH_MAX_S', DEFAULTS.matchMaxMs, 60, 24 * 3600),
     rematchTimeoutMs: seconds(env, 'REMATCH_TIMEOUT_S', DEFAULTS.rematchTimeoutMs, 10, 3600),
+    reconnectHoldMs: seconds(env, 'RECONNECT_HOLD_S', DEFAULTS.reconnectHoldMs, 5, 120),
     distDir,
     log: true,
   };

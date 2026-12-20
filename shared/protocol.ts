@@ -3,8 +3,8 @@
 import { AMMO_INTERVAL, SNOWBALL_SPEED } from './constants.ts';
 import { isMapId, MAX_ARENA_HALF, type MapId } from './maps.ts';
 
-/** Bump on every incompatible change; client and server come from the same build. v2: snowballs; v3: match rules; v4: arenas. */
-export const PROTOCOL_VERSION = 4;
+/** Bump on every incompatible change; client and server come from the same build. v2: snowballs; v3: match rules; v4: arenas; v5: reconnect. */
+export const PROTOCOL_VERSION = 5;
 export const TICK_RATE = 30;
 export const TICK_DT = 1 / TICK_RATE;
 /** Largest frame the server accepts (bytes). */
@@ -51,6 +51,8 @@ export type ClientMessage =
   /** Create a room on an arena (default classic). */
   | { t: 'create'; map?: MapId }
   | { t: 'join'; code: string }
+  /** After a dropped connection: take my seat back in room `code` (docs/NETWORKING.md §10). */
+  | { t: 'resume'; code: string; token: string }
   | { t: 'in'; s: number; k: number }
   /** After a finished match: I want to play again. */
   | { t: 'rematch' }
@@ -60,9 +62,15 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'welcome'; v: number; hz: number }
   | { t: 'reject'; reason: RejectReason }
-  | { t: 'room'; code: string; seat: 0 | 1 }
-  /** A match (or a rematch) starts; nobody can move or throw for `go` seconds (the countdown). */
-  | { t: 'start'; tick: number; you: Pose; opp: Pose; go: number; map: MapId }
+  /** You have a seat. `token` is the secret that lets you take it back after a dropped connection. */
+  | { t: 'room'; code: string; seat: 0 | 1; token: string }
+  /**
+   * A match (or a rematch) starts, or resumes after a reconnect; nobody can move or throw for `go` seconds (the
+   * countdown). `score` is [yours, theirs]; `seq` is the input sequence number to continue from.
+   */
+  | { t: 'start'; tick: number; you: Pose; opp: Pose; go: number; map: MapId; score: [number, number]; seq: number }
+  /** Your opponent's connection dropped: the match is paused and their seat is held for `s` seconds. */
+  | { t: 'wait'; s: number }
   /** Someone reached WIN_SCORE. The room stays open for a rematch. */
   | { t: 'over'; score: [number, number]; winner: Who }
   /** The opponent asked for a rematch. */
@@ -82,11 +90,17 @@ export type ServerMessage =
   | { t: 'end'; reason: EndReason };
 
 const CODE_RE = /^[A-HJKMNP-Z2-9]{5}$/;
+const TOKEN_RE = /^[0-9a-f]{32}$/;
 /** Room code alphabet without look-alikes (no I, L, O, 0, 1). */
 export const SERVER_ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export function isRoomCode(v: unknown): v is string {
   return typeof v === 'string' && CODE_RE.test(v);
+}
+
+/** A resume token: 128 random bits as 32 lowercase hex digits. */
+export function isResumeToken(v: unknown): v is string {
+  return typeof v === 'string' && TOKEN_RE.test(v);
 }
 
 function isInt(v: unknown, min: number, max: number): v is number {
@@ -127,6 +141,12 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const code = m['code'];
       return isRoomCode(code) ? { t: 'join', code } : null;
     }
+    case 'resume': {
+      if (!onlyKeys(m, ['t', 'code', 'token'])) return null;
+      const code = m['code'];
+      const token = m['token'];
+      return isRoomCode(code) && isResumeToken(token) ? { t: 'resume', code, token } : null;
+    }
     case 'in':
       return onlyKeys(m, ['t', 's', 'k']) && isInt(m['s'], 0, MAX_SEQ) && isInt(m['k'], 0, KEY_MASK)
         ? { t: 'in', s: m['s'], k: m['k'] }
@@ -157,6 +177,10 @@ function parseTuple(v: unknown, limit: number): Vec3Tuple | null {
   return Array.isArray(v) && v.length === 3 && v.every((n) => isNum(n, limit))
     ? [v[0] as number, v[1] as number, v[2] as number]
     : null;
+}
+
+function parseScore(v: unknown): [number, number] | null {
+  return Array.isArray(v) && v.length === 2 && v.every((n) => isInt(n, 0, 1_000_000)) ? [v[0] as number, v[1] as number] : null;
 }
 
 function isWho(v: unknown): v is Who {
@@ -204,17 +228,20 @@ export function parseServerMessage(text: string): ServerMessage | null {
         ? { t: 'reject', reason: m['reason'] as RejectReason }
         : null;
     case 'room':
-      return isRoomCode(m['code']) && (m['seat'] === 0 || m['seat'] === 1)
-        ? { t: 'room', code: m['code'], seat: m['seat'] }
+      return isRoomCode(m['code']) && (m['seat'] === 0 || m['seat'] === 1) && isResumeToken(m['token'])
+        ? { t: 'room', code: m['code'], seat: m['seat'], token: m['token'] }
         : null;
     case 'start': {
       const you = parsePose(m['you']);
       const opp = parsePose(m['opp']);
+      const score = parseScore(m['score']);
       return isInt(m['tick'], 0, Number.MAX_SAFE_INTEGER) && you && opp && isNum(m['go'], 10) && (m['go'] as number) >= 0 &&
-        isMapId(m['map'])
-        ? { t: 'start', tick: m['tick'], you, opp, go: m['go'] as number, map: m['map'] }
+        isMapId(m['map']) && score && isInt(m['seq'], 0, MAX_SEQ)
+        ? { t: 'start', tick: m['tick'], you, opp, go: m['go'] as number, map: m['map'], score, seq: m['seq'] }
         : null;
     }
+    case 'wait':
+      return isNum(m['s'], 3600) && (m['s'] as number) >= 0 ? { t: 'wait', s: m['s'] as number } : null;
     case 'over': {
       const score = m['score'];
       if (!Array.isArray(score) || score.length !== 2 || !score.every((n) => isInt(n, 0, 1_000_000))) return null;

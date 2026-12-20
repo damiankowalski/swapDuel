@@ -18,7 +18,7 @@ class FakePlayer implements Player {
   }
 }
 
-const timeouts = { waitingRoomTimeoutMs: 1000, idleTimeoutMs: 2000, matchMaxMs: 10_000, rematchTimeoutMs: 5000, countdownSeconds: 0 };
+const timeouts = { waitingRoomTimeoutMs: 1000, idleTimeoutMs: 2000, matchMaxMs: 10_000, rematchTimeoutMs: 5000, reconnectHoldMs: 3000, countdownSeconds: 0 };
 const manager = (max = 1) => {
   const rng = seededRng(1);
   return new RoomManager(max, timeouts, rng, (n) => Math.floor(rng() * n));
@@ -189,4 +189,149 @@ test('the host picks the arena; both players learn it from start', () => {
   assert.equal(a.last('start')?.map, 'moat');
   assert.equal(b.last('start')?.map, 'moat');
   assert.equal(rooms.roomOf(a)!.room.match!.map.id, 'moat');
+});
+
+// ---------- Reconnect (docs/NETWORKING.md §10) ----------
+
+function runningRoom(): { rooms: RoomManager; a: FakePlayer; b: FakePlayer; code: string } {
+  const rooms = manager();
+  const a = new FakePlayer();
+  const b = new FakePlayer();
+  const r = rooms.create(a, 0);
+  assert.ok(r.ok);
+  rooms.join(b, r.code, 0);
+  return { rooms, a, b, code: r.code };
+}
+
+test('every seat gets its own random resume token', () => {
+  const { a, b } = runningRoom();
+  const ta = a.last('room')!.token;
+  const tb = b.last('room')!.token;
+  assert.match(ta, /^[0-9a-f]{32}$/);
+  assert.match(tb, /^[0-9a-f]{32}$/);
+  assert.notEqual(ta, tb);
+});
+
+test('a dropped player is held: the match pauses, the opponent waits, and the seat comes back with the score', () => {
+  const { rooms, a, b, code } = runningRoom();
+  rooms.tick(10);
+  const match = rooms.roomOf(a)!.room.match!;
+  match.score[0] = 4;
+  match.score[1] = 2;
+  const token = b.last('room')!.token;
+  rooms.drop(b, 100);
+  assert.deepEqual(a.last('wait'), { t: 'wait', s: 3 });
+  assert.equal(a.ended, false);
+  assert.equal(rooms.busy, true);
+
+  // Paused: no ticks, no snapshots.
+  const snaps = a.inbox.filter((m) => m.t === 'snap').length;
+  rooms.tick(500);
+  rooms.tick(2000);
+  assert.equal(a.inbox.filter((m) => m.t === 'snap').length, snaps);
+  assert.equal(match.tick, 1);
+
+  // A wrong token is refused; the right one gets the seat back with a fresh token.
+  const b2 = new FakePlayer();
+  assert.deepEqual(rooms.resume(b2, code, a.last('room')!.token.replace(/./, (c) => (c === '0' ? '1' : '0')), 2100), {
+    ok: false, reason: 'bad_code',
+  });
+  assert.deepEqual(rooms.resume(b2, 'ZZZZZ', token, 2100), { ok: false, reason: 'bad_code' });
+  assert.deepEqual(rooms.resume(b2, code, token, 2100), { ok: true });
+  const room = b2.last('room')!;
+  assert.equal(room.seat, 1);
+  assert.notEqual(room.token, token);
+  assert.deepEqual(rooms.resume(new FakePlayer(), code, token, 2100), { ok: false, reason: 'bad_code' }, 'old token is spent');
+
+  // Both get a fresh start with the score from their own side and a new input sequence.
+  const startA = a.last('start')!;
+  const startB = b2.last('start')!;
+  assert.deepEqual(startA.score, [4, 2]);
+  assert.deepEqual(startB.score, [2, 4]);
+  assert.equal(startB.tick, 1);
+  assert.ok(startB.seq > 0);
+  assert.deepEqual(startB.you, match.pose(1));
+
+  // Play goes on with the new player; the old one is forgotten.
+  rooms.tick(2200);
+  assert.equal(match.tick, 2);
+  assert.ok(b2.last('snap'));
+  assert.equal(rooms.input(b2, startB.seq, 1), true);
+  assert.equal(rooms.roomOf(b), null);
+});
+
+test('the pause does not count towards the match time limit', () => {
+  const { rooms, a, b, code } = runningRoom();
+  const token = b.last('room')!.token;
+  rooms.drop(b, 9000);
+  rooms.resume(new FakePlayer(), code, token, 11_000);
+  rooms.tick(10_500);
+  assert.equal(a.last('end'), undefined);
+  rooms.tick(12_000);
+  assert.deepEqual(a.last('end'), { t: 'end', reason: 'time_limit' });
+});
+
+test('when the hold runs out the room closes and the opponent is told', () => {
+  const { rooms, a, b } = runningRoom();
+  rooms.drop(b, 100);
+  rooms.tick(3099);
+  assert.equal(rooms.busy, true);
+  rooms.tick(3100);
+  assert.deepEqual(a.last('end'), { t: 'end', reason: 'opponent_left' });
+  assert.equal(a.ended, true);
+  assert.equal(b.last('end'), undefined, 'nothing is sent to the dropped connection');
+  assert.equal(rooms.busy, false);
+});
+
+test('a resume while the server still thinks the old connection is alive replaces it', () => {
+  const { rooms, a, b, code } = runningRoom();
+  const token = a.last('room')!.token;
+  const a2 = new FakePlayer();
+  assert.deepEqual(rooms.resume(a2, code, token, 50), { ok: true });
+  assert.equal(a.ended, true);
+  assert.equal(rooms.roomOf(a), null);
+  assert.equal(rooms.roomOf(a2)?.seat, 0);
+  assert.ok(a2.last('start') && b.inbox.filter((m) => m.t === 'start').length === 2);
+  rooms.drop(a, 60); // the old socket's close arrives later: harmless
+  assert.equal(b.last('wait'), undefined);
+  assert.equal(rooms.roomOf(a2)?.room.away[0], null);
+});
+
+test('both players away: the first one back waits for the other', () => {
+  const { rooms, a, b, code } = runningRoom();
+  const ta = a.last('room')!.token;
+  const tb = b.last('room')!.token;
+  rooms.drop(a, 100);
+  rooms.drop(b, 200);
+  const a2 = new FakePlayer();
+  rooms.resume(a2, code, ta, 1100);
+  assert.deepEqual(a2.last('wait'), { t: 'wait', s: 2.1 });
+  assert.equal(a2.last('start'), undefined);
+  const b2 = new FakePlayer();
+  rooms.resume(b2, code, tb, 1500);
+  assert.ok(a2.last('start') && b2.last('start'));
+});
+
+test('a held seat that leaves for good, or a drop outside a running match, closes the room as before', () => {
+  {
+    const { rooms, a, b } = runningRoom();
+    rooms.drop(b, 100);
+    rooms.leave(a);
+    assert.equal(rooms.busy, false);
+    assert.equal(b.last('end'), undefined);
+  }
+  {
+    const rooms = manager();
+    const a = new FakePlayer();
+    rooms.create(a, 0);
+    rooms.drop(a, 10); // waiting room: nothing to hold
+    assert.equal(rooms.busy, false);
+  }
+  {
+    const { rooms, a, b } = finishedRoom();
+    const code = rooms.roomOf(a)!.room.code;
+    rooms.drop(b, 500); // match over: no hold
+    assert.deepEqual(a.last('end'), { t: 'end', reason: 'opponent_left' });
+    assert.deepEqual(rooms.resume(new FakePlayer(), code, b.last('room')!.token, 600), { ok: false, reason: 'bad_code' });
+  }
 });

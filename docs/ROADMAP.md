@@ -48,9 +48,17 @@ generated with Web Audio (throw, splat, hit, point, win). The Three.js upgrade p
 Built as planned (ADR-016): four textures from Z-Image-Turbo (Apache-2.0), about 230 kB of JPEG; the sky is a
 gradient, not an image; sounds are synthesised, no audio files; Three.js upgraded to 0.187. Build about 900 kB.
 
+### Reconnect into a running match · M · v0.9.0 · *in review*
+
+A dropped connection pauses the match and holds the seat for 15 s; the client reconnects on its own and the match
+resumes with the same score after a countdown. Protocol v5 (ADR-018).
+
+**Done when:** a cut connection in the middle of a match comes back without losing the score; an expired hold ends
+the match for the other player; tests cover the hold, the resume, the token and the expiry.
+
 ## Later
 
-Reconnect into a running match (ADR-012), lag compensation, mouse aim (pointer lock, pitch), a per-IP room
+Lag compensation, mouse aim (pointer lock, pitch), a per-IP room
 cool-down before the game is opened to the public. Kept out on purpose for now (the swapped camera is demanding
 enough): other weapons, power-ups, more than two players.
 
