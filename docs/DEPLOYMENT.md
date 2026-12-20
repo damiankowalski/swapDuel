@@ -16,10 +16,11 @@ infrastructure repository. The agent never deploys (ADR-006): it prepares the fi
 | File | What it is |
 | --- | --- |
 | `deploy/Dockerfile` | Two stages: builds `dist/` with Vite, then a slim Node 26 runtime with `server/`, `shared/`, `dist/` and the production dependency `ws`; npm removed; runs as user `node` (uid 1000); a local health check on `GET /status` |
-| `deploy/compose.yaml` | Project `swapduel`: `server` (only on the internal network `game`) and `cloudflared` (on `game` and `egress`); both read-only, all capabilities dropped, `no-new-privileges`, memory / CPU / process limits; log rotation |
+| `deploy/compose.yaml` | Project `swapduel`: `server` (only on the internal network `game`) and `cloudflared` (on `game` and `egress`); both read-only, all capabilities dropped, `no-new-privileges`, memory / CPU / process limits; log rotation; `cloudflared` is pinned to a release at least 14 days old |
 | `deploy/env.example` | Template of `.env`: `SWAPDUEL_VERSION` and `TUNNEL_TOKEN` (the only secret) |
 | `.dockerignore` | Keeps the build context to the code |
 | `.github/workflows/ci.yml` (job `image`) | On every pull request: builds the image, validates the compose file, starts the image with the production hardening and checks `/status`, the CSP header, a 404, uid 1000, no npm, a read-only file system |
+| `.github/dependabot.yml` | Weekly update pull requests for npm, GitHub Actions and the images in `deploy/compose.yaml` (those only for releases at least 14 days old) |
 | `.github/workflows/release.yml` | On a tag `vX.Y.Z`: checks it matches `package.json`, builds and pushes `ghcr.io/damiankowalski/swapduel:X.Y.Z` |
 
 Server settings are environment variables (`server/config.ts`, `NETWORKING.md` §2). The compose file sets

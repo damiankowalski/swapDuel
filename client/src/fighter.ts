@@ -15,7 +15,7 @@ const stickMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.
 const lumps = lumpNormalMap(2, 2);
 
 /**
- * The snow of every snowman in the chosen look (ADR-017): v0.8.0's flat snow, or, lit by the sky, soft lumps and no
+ * The snow of every snowman in the chosen look (ADR-019): v0.8.0's flat snow, or, lit by the sky, soft lumps and no
  * emissive lift (image-based light already fills the shade).
  */
 export function setFighterLook(pbr: boolean): void {

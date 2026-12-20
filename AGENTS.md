@@ -26,7 +26,7 @@ of the screen (the point they look from), so you throw your snowball's arc towar
 
 ## Repository map
 
-Today (P4d, v0.9.0):
+Today (P4d, v0.10.0):
 
 ```
 swapduel/
@@ -93,9 +93,11 @@ Simulated network in the browser (dev builds only): run `npm run server` and `np
 
 1. **GitHub is the source of truth.** Start with `git pull`, finish with a push. `main` always runs.
 2. **One roadmap package = one branch = one pull request.** Branches `feat/…` and `chore/…` (`fix/…`, `docs/…` for
-   small changes). Merge (squash) and release only after Damian approves.
-3. **Release** = tag `vX.Y.Z` and `gh release create` with the built `dist/index.html` attached. The agent never
-   merges, tags or releases.
+   small changes). Pull requests are merged with squash.
+3. **Merging and releasing** (ADR-017). The agent may approve and merge a pull request, its own or Dependabot's,
+   once it has reviewed the diff, CI is green, and `typecheck`, `test`, `build` and `sim` pass on the result merged
+   with `main`. It says in the thread what it merged and why. **Release** = tag `vX.Y.Z` and `gh release create`
+   with the built `dist/index.html` attached; the agent never tags, releases or deploys.
 4. **Every change to game or network behaviour has a test.**
 5. **The agent has no access to the server** and changes nothing on the VPS or in DNS. It prepares commands and
    runbooks; Damian runs them. Server-specific details live in a private infrastructure repository, never here.

@@ -1,4 +1,4 @@
-// Graphics quality presets (ADR-017). Pure data and helpers, no Three.js or DOM, so they are tested headlessly.
+// Graphics quality presets (ADR-019). Pure data and helpers, no Three.js or DOM, so they are tested headlessly.
 // "low" is the look of v0.8.0 and the default: the opponent may play on a weak laptop or a phone. "high" and "ultra"
 // add physically based lighting, shadows and post-processing for a dedicated graphics card.
 

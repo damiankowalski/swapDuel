@@ -1,5 +1,5 @@
 // The winter scene: falling snow and the arena (snow floor, icy ditch, snow-block walls, wooden crates), plus, in the
-// high and ultra presets, snow caps, lanterns, a forest and hills (ADR-017). Sky and light live in graphics.ts.
+// high and ultra presets, snow caps, lanterns, a forest and hills (ADR-019). Sky and light live in graphics.ts.
 // The textures were generated locally with an image model (docs/DECISIONS.md ADR-016) and are inlined in the build.
 import * as THREE from 'three';
 import { WALL_THICKNESS } from '../../shared/constants.ts';

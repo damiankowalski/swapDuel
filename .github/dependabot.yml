@@ -1,3 +1,4 @@
+# Dependabot opens pull requests for newer versions; the agent or Damian reviews and merges them (ADR-017).
 version: 2
 updates:
   - package-ecosystem: npm
@@ -12,3 +13,14 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Images in deploy/compose.yaml (the tunnel connector; the game image is set by SWAPDUEL_VERSION and skipped).
+  # Only releases at least 14 days old are proposed (cooldown).
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: chore
+    open-pull-requests-limit: 5

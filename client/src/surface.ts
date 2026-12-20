@@ -1,4 +1,4 @@
-// Surface detail for the high and ultra presets (ADR-017): normal maps derived from the colour textures, and a
+// Surface detail for the high and ultra presets (ADR-019): normal maps derived from the colour textures, and a
 // shader patch that makes snow glitter where tiny random facets mirror the sun into the camera.
 import * as THREE from 'three';
 

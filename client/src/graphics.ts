@@ -1,4 +1,4 @@
-// The renderer and everything that depends on the graphics quality (ADR-017): sky, light, fog, shadows, falling snow
+// The renderer and everything that depends on the graphics quality (ADR-019): sky, light, fog, shadows, falling snow
 // and the post-processing chain. The low preset keeps the v0.8.0 look; high and ultra switch to a physical sky
 // that also lights the scene (image-based lighting), a low warm sun with shadows, ambient occlusion, bloom and SMAA.
 import * as THREE from 'three';

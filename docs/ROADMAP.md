@@ -1,7 +1,7 @@
 # Roadmap
 
 One package = one branch = one pull request. Sizes: **S** (a day or less), **M** (a few days), **L** (a week or more).
-Merge and release only after the owner approves. Versions are tagged at the end of a package.
+The agent may merge after review with CI green (ADR-017); releases are the owner's. Versions are tagged at the end of a package.
 
 ## Done
 
@@ -48,7 +48,7 @@ generated with Web Audio (throw, splat, hit, point, win). The Three.js upgrade p
 Built as planned (ADR-016): four textures from Z-Image-Turbo (Apache-2.0), about 230 kB of JPEG; the sky is a
 gradient, not an image; sounds are synthesised, no audio files; Three.js upgraded to 0.187. Build about 900 kB.
 
-### P4d - Graphics quality presets · M · v0.9.0 · *in review*
+### P4d - Graphics quality presets · M · v0.10.0 · *in review*
 
 The owner asked for the best look Three.js can give on a GeForce RTX 3060-class card, after seeing a standalone demo.
 Three presets: **Low** (default, the v0.8.0 look, for laptops and phones), **High** and **Ultra** (physical sky with
@@ -58,7 +58,7 @@ the menu or with `G`, kept in the browser. Each player picks their own; nothing 
 **Done when:** Low looks and costs as v0.8.0; High/Ultra run without errors on both maps; presets are tested; the
 build stays about 1 MB.
 
-Built as planned (ADR-017). Build about 1.04 MB (the post-processing passes).
+Built as planned (ADR-019). Build about 1.04 MB (the post-processing passes).
 
 ## Later
 

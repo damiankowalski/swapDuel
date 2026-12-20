@@ -91,7 +91,7 @@ document.body.appendChild(graphics.canvas);
 const effects = new Effects(scene);
 const sound = new Sound();
 
-/** Graphics quality (ADR-017): low by default, the player's choice is kept in localStorage. */
+/** Graphics quality (ADR-019): low by default, the player's choice is kept in localStorage. */
 function loadQuality(): QualityLevel {
   try {
     return parseQuality(localStorage.getItem(QUALITY_STORAGE_KEY));
