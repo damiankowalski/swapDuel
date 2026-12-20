@@ -20,7 +20,7 @@ main question is not "can someone break the game" but "can a flaw in the game be
 | T2 | Denial of service | Connection floods, message floods, huge frames, holding the only match slot | Caps, rate limits, `maxPayload`, timeouts, resource limits, the edge in front |
 | T3 | Cheating | Forged hits, teleporting, speed hacks | Authoritative server; inputs are intents, not positions (`NETWORKING.md` §5) |
 | T4 | Cross-site WebSocket use | Another site opens a socket to the game from a visitor's browser | Exact `Origin` check |
-| T5 | Supply chain | A compromised npm package or CDN file | Minimal dependencies, lockfile, audit, Dependabot, no CDN at runtime |
+| T5 | Supply chain | A compromised npm package or CDN file | Minimal dependencies, lockfile, audit, Dependabot (images only after 14 days), pinned images, no CDN at runtime |
 | T6 | Privacy | Logs that keep players' IP addresses | No raw IPs in logs |
 | T7 | Secret leaks | A token committed to this public repository | The game has no secrets; deployment secrets live only on the server |
 
