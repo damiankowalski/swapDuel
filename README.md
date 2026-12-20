@@ -15,6 +15,7 @@ browser. An authoritative game server is planned - see
 - **<- ->** - turn left / right
 - **Space** - throw a snowball
 - **V** - toggle view (opponent's eyes <-> your own eyes)
+- **G** - graphics quality: Low (default), High, Ultra
 
 Snowballs fly in an arc and take time to arrive, so aim ahead of a moving opponent. You start with 5 and get one
 more every 10 seconds; unused ones pile up. The dashed amber arc and the reticle show where your next snowball will
@@ -35,7 +36,9 @@ A match starts after a 3-2-1 countdown and ends when someone reaches **10 points
 rematch. After being hit you respawn and blink for 1.5 s: snowballs fly through you meanwhile. The blue ring on the
 ground marks your own fighter.
 
-The fighters are snowmen: yours wears blue, your opponent red. `M` turns the sound on or off.
+The fighters are snowmen: yours wears blue, your opponent red. `M` turns the sound on or off. **Graphics** (in the menu, or `G` in play) picks Low, the light look that runs
+everywhere, or High / Ultra for a dedicated graphics card: a physical sky that lights the scene, shadows, ambient
+occlusion, bloom, glittering snow, lanterns and a forest around the arena. The choice is kept in the browser.
 
 The server runs one match at a time; while one is running, others see "A match is in progress". Online play needs
 the game server: opened from a downloaded file, only training is available.

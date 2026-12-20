@@ -46,9 +46,11 @@ import {
   type Snowball,
 } from '../../shared/snowball.ts';
 import { Effects } from './effects.ts';
-import { Fighter, makeSinkGhost } from './fighter.ts';
+import { Fighter, makeSinkGhost, setFighterLook } from './fighter.ts';
 import { fetchStatus, OnlineSession } from './net.ts';
-import { buildArena, disposeArena, makeSnowfall, setUpSky } from './scenery.ts';
+import { Graphics } from './graphics.ts';
+import { nextQuality, parseQuality, QUALITY, QUALITY_STORAGE_KEY, type QualityLevel } from './quality.ts';
+import { buildArena, disposeArena } from './scenery.ts';
 import { Sound } from './sound.ts';
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -81,31 +83,54 @@ const END_TEXT: Record<EndReason, string> = {
 };
 
 // ---------- Scene / renderer ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-document.body.appendChild(renderer.domElement);
-
 const scene = new THREE.Scene();
-setUpSky(scene);
-const snowfall = makeSnowfall(scene);
+// Far enough for the hills around the arena in the high and ultra presets.
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 800);
+const graphics = new Graphics(scene, camera);
+document.body.appendChild(graphics.canvas);
 const effects = new Effects(scene);
 const sound = new Sound();
 
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 200);
+/** Graphics quality (ADR-017): low by default, the player's choice is kept in localStorage. */
+function loadQuality(): QualityLevel {
+  try {
+    return parseQuality(localStorage.getItem(QUALITY_STORAGE_KEY));
+  } catch {
+    return parseQuality(null);
+  }
+}
+let quality: QualityLevel = loadQuality();
+graphics.setQuality(quality);
+setFighterLook(QUALITY[quality].pbr);
 
 // ---------- Arena ----------
 let arenaMap: ArenaMap = MAPS.classic;
-let arenaGroup = buildArena(arenaMap);
+let arenaGroup = buildArena(arenaMap, QUALITY[quality]);
 scene.add(arenaGroup);
 
-function setArena(map: ArenaMap): void {
-  if (map === arenaMap) return;
+function setArena(map: ArenaMap, force = false): void {
+  if (map === arenaMap && !force) return;
   scene.remove(arenaGroup);
   disposeArena(arenaGroup);
-  arenaGroup = buildArena(map);
+  arenaGroup = buildArena(map, QUALITY[quality]);
   scene.add(arenaGroup);
   arenaMap = map;
+}
+
+/** Switches the graphics quality: the renderer, the snowmen's look and the arena's detail. */
+function setQuality(level: QualityLevel): void {
+  quality = level;
+  try {
+    localStorage.setItem(QUALITY_STORAGE_KEY, level);
+  } catch {
+    // Private mode: the choice lasts until the page closes.
+  }
+  graphics.setQuality(level);
+  setFighterLook(QUALITY[level].pbr);
+  setArena(arenaMap, true);
+  document.querySelectorAll<HTMLButtonElement>('#qualityChoice [data-quality]').forEach((b) => {
+    b.classList.toggle('on', b.dataset['quality'] === level);
+  });
 }
 
 // ---------- Fighters ----------
@@ -173,6 +198,10 @@ addEventListener('keydown', (e) => {
   if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyV') toggleView();
   if (e.code === 'KeyM') toast(sound.toggleMute() ? 'Sound off' : 'Sound on');
+  if (e.code === 'KeyG') {
+    setQuality(nextQuality(quality));
+    toast(`Graphics: ${QUALITY[quality].label}`);
+  }
 });
 addEventListener('keyup', (e) => {
   keys[e.code] = false;
@@ -226,6 +255,11 @@ document.querySelectorAll<HTMLButtonElement>('#mapChoice [data-map]').forEach((b
     selectedMap = btn.dataset['map'] === 'moat' ? 'moat' : 'classic';
     document.querySelectorAll('#mapChoice [data-map]').forEach((b) => b.classList.toggle('on', b === btn));
   };
+});
+
+document.querySelectorAll<HTMLButtonElement>('#qualityChoice [data-quality]').forEach((btn) => {
+  btn.classList.toggle('on', btn.dataset['quality'] === quality);
+  btn.onclick = () => setQuality(parseQuality(btn.dataset['quality']));
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -477,6 +511,7 @@ let remoteBalls: RemoteBall[] = [];
 
 function ballMesh(): THREE.Mesh {
   const m = new THREE.Mesh(ballGeo, ballMat);
+  m.castShadow = true;
   scene.add(m);
   return m;
 }
@@ -775,11 +810,11 @@ function animate(now: number): void {
 
   placeMeshes(dt);
   effects.update(dt);
-  snowfall.update(dt);
+  graphics.update(dt);
   updateCamera(dt);
   updateAim();
   updateCountdown();
-  renderer.render(scene, camera);
+  graphics.render();
 }
 placeMeshes(0);
 requestAnimationFrame(animate);
@@ -787,5 +822,5 @@ requestAnimationFrame(animate);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  graphics.resize();
 });

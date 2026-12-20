@@ -1,11 +1,16 @@
 # Status
 
-**Version:** v0.8.0 candidate (P4c winter look and sound in review) · **Deployed:** v0.7.0 at
-`https://swapduel.damiankowalski.pl` behind an invite-only access gate · **Updated:** 25 Nov 2026
+**Version:** v0.9.0 candidate (P4d graphics quality presets in review) · **Deployed:** v0.7.0 at
+`https://swapduel.damiankowalski.pl` behind an invite-only access gate · **Updated:** 20 Dec 2026
 
 ## Works
 
-- **Winter look and sound (P4c, this version):** snowman fighters with team-coloured hats and scarves, animated in
+- **Graphics quality presets (P4d, this version):** Low (default, the v0.8.0 look), High and Ultra, chosen in the
+  menu or with `G` in play and kept in `localStorage`. High/Ultra: physical sky that also lights the scene, a low warm
+  sun with shadows (2048/4096 map), GTAO ambient occlusion, bloom, SMAA, normal maps from the textures, glittering
+  snow, snow caps, lanterns, a pine forest and hills; falling snow now runs on the GPU in every preset (700 / 5000 /
+  10000 flakes). Estimated cost on an RTX 3060 at 1080p: Ultra about 5-8 ms per frame. Build about 1.04 MB.
+- **Winter look and sound (P4c, v0.8.0):** snowman fighters with team-coloured hats and scarves, animated in
   code (waddle, throwing arm, pop-in after a respawn, a ghost sinking into the ditch, snow bursts); textures generated
   locally (snow, snow-block walls, ice, wooden crates), a sky gradient and falling snow; Web Audio sounds (throw,
   splat, hit, hurt, fall, countdown, win/lose), `M` mutes. Three.js 0.187. Single-file build about 900 kB.
@@ -28,10 +33,13 @@
 - **Own snowball vs server:** our own throw is predicted; near misses can look like hits until the server decides.
 - **Uncapped stock** may reward hiding (`MAX_AMMO`); first-to-10 should limit it, to be judged in play.
 - **No room-creation cool-down per IP:** fine behind the access gate, needed before going public.
+- **Presets not measured on real hardware:** the agent has no GPU; High/Ultra were checked in a software renderer
+  (look, no errors), not for frame rate. The sun can glare when you look towards it in High/Ultra.
 - **Not verified by eye:** P4c between two people online and the sounds by ear (the agent checked training and an
   online start in a browser, without audio); textures repeat visibly on large surfaces.
 
 ## Next step
 
-Damian reviews P4c (look, animations, sounds), merges, tags `v0.8.0` and updates the server; Dependabot's Three.js
-pull request can then be closed. The next package is picked from "Later" in the roadmap.
+Damian reviews P4d on his own machine (Low unchanged, High/Ultra look and frame rate, `G` mid-match), merges and tags
+`v0.9.0`. The next package is picked from "Later" in the roadmap; reconnect into a running match is the agent's
+recommendation.

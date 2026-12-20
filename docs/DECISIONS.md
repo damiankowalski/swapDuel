@@ -278,3 +278,26 @@ flatter); keeping Three.js 0.160.
 animation keep the hit volumes and the look in step and add no tooling; synthesised sound adds nothing to download.
 The build stays under 1 MB. The upgrade was a type-check-clean change, tested here with the new visuals.
 
+---
+
+## ADR-017 - Graphics quality presets with Three.js post-processing
+
+**Date:** 2026-12-20 · **Status:** proposed (package P4d)
+
+**Decision.** Three presets in `client/src/quality.ts`: Low (default; exactly the v0.8.0 look), High and Ultra.
+High/Ultra use only what ships with Three.js 0.187 (`three/addons`): the `Sky` shader as the background and, through a
+PMREM environment map, as the scene's light; ACES tone mapping; a low sun with a PCF shadow map (2048 / 4096); the
+`EffectComposer` chain RenderPass -> GTAOPass -> UnrealBloomPass (threshold above lit snow) -> SMAAPass ->
+OutputPass. Normal maps are derived at load time from the existing textures (Sobel on brightness) and snow glitters
+through a small `onBeforeCompile` patch; lanterns, an instanced pine forest and hills are built in code. Falling snow
+moves in a vertex shader in every preset. The choice is per player (`G`, the menu, `localStorage`); the opponent's
+preset does not matter.
+
+**Alternatives.** WebGPU renderer with TSL post-processing (newer, but browser support and the effects' maturity
+vary); a third-party post-processing library such as `postprocessing` (a new dependency for what the built-in passes
+already do); baked lighting and new textures (bigger build, an asset pipeline); one high-quality look for everybody
+(too slow on the laptops and phones the second player may use).
+
+**Reason.** No new dependency and no new assets: the build grows about 140 kB of code. Low stays the default so a
+weak device never pays for effects; a dedicated card (RTX 3060 class) runs Ultra at an estimated 5-8 ms a frame at
+1080p, measured in a standalone demo only by estimate, since the agent has no GPU.
