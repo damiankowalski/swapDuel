@@ -1,7 +1,7 @@
 # Roadmap
 
 One package = one branch = one pull request. Sizes: **S** (a day or less), **M** (a few days), **L** (a week or more).
-Merge and release only after the owner approves. Versions are tagged at the end of a package.
+The agent may merge after review with CI green (ADR-017); releases are the owner's. Versions are tagged at the end of a package.
 
 ## Done
 

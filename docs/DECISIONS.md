@@ -278,3 +278,19 @@ flatter); keeping Three.js 0.160.
 animation keep the hit volumes and the look in step and add no tooling; synthesised sound adds nothing to download.
 The build stays under 1 MB. The upgrade was a type-check-clean change, tested here with the new visuals.
 
+
+## ADR-017 - The agent may approve and merge pull requests
+
+**Date:** 2026-12-20 · **Status:** accepted (replaces the "agent never merges" part of the standing rules)
+
+**Decision.** The owner delegates reviewing and merging to the agent. The agent merges a pull request (its own or
+Dependabot's, squash) only after reading the diff, with CI green and `typecheck`, `test`, `build` and `sim` passing
+on the result merged with `main`, and reports what it merged. Tagging, releases and deployment stay with the owner
+(ADR-006 is unchanged). Undo is still `git revert` in a new pull request.
+
+**Alternatives.** Keep every merge manual (the owner clicks Merge on pull requests the agent already checked);
+GitHub auto-merge for Dependabot only.
+
+**Reason.** Most open pull requests are dependency bumps and small chores that the agent already verifies end to
+end; waiting for a click only delays security fixes such as `ws` 8.23.2. Releases remain the owner's checkpoint, so
+nothing reaches players without the owner.
