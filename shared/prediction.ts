@@ -34,8 +34,10 @@ export class Predictor {
 
   private readonly map: ArenaMap;
 
-  constructor(start: Pose, map: ArenaMap = DEFAULT_MAP) {
+  /** `firstSeq`: the sequence number of the first input (the server's `start.seq`; non-zero after a reconnect). */
+  constructor(start: Pose, map: ArenaMap = DEFAULT_MAP, firstSeq = 0) {
     this.map = map;
+    this.nextSeq = firstSeq;
     this.state = { pos: { x: start.x, z: start.z }, yaw: start.yaw, pitch: 0 };
     this.prev = clone(this.state);
   }

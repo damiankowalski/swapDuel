@@ -297,6 +297,28 @@ nothing reaches players without the owner.
 
 ---
 
+## ADR-018 - Reconnect into a running match: a held seat and a paused match
+
+**Date:** 2026-12-20 · **Status:** accepted (agent's design, the "Later" item from ADR-012)
+
+**Decision.** Protocol v5. Each seat gets a 128-bit resume token in `room`. A socket that drops during a running
+match (not `leave`, not 1001 "going away") holds its seat for 15 s (`RECONNECT_HOLD_S`) and **pauses** the match;
+the other player sees a waiting notice. The client retries `resume { code, token }` every second. When both are
+back, the match resumes with the same positions, score and stocks after a new 3 s countdown and a fresh `start`
+carrying `score` and a new input sequence (`seq`, 1000 ahead of the old one). Details in `NETWORKING.md` §10.
+
+**Alternatives.** Let the match run on while a player is away (the opponent scores free points); replay missed
+snapshots instead of restarting with a countdown (more protocol, and both players need a moment anyway); keep the
+token in `sessionStorage` so a reload could resume (a token readable by any script on the page, for a rare case);
+an epoch field in every `in` message instead of the sequence jump.
+
+**Reason.** A pause is fair to both and needs no extra state on the client; a fresh `start` reuses the code path
+every client already has. Holding for 15 s covers a Wi-Fi <-> mobile data switch (the heartbeat notices a dead
+socket within about 10 s) without letting an abandoned tab block the only match slot for long. Closing the tab is
+still leaving, so the opponent is not kept waiting for someone who is gone.
+
+---
+
 ## ADR-019 - Graphics quality presets with Three.js post-processing
 
 **Date:** 2026-12-20 · **Status:** proposed (package P4d, v0.10.0)

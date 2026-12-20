@@ -276,6 +276,95 @@ describe('rooms and a match over sockets', () => {
     }
   });
 
+  test('a dropped player reconnects into the running match', async () => {
+    const s = await start({ reconnectHoldMs: 5000 });
+    try {
+      const host = await connect(s.port, s.origin);
+      await hello(host);
+      host.send({ t: 'create' });
+      const room = await host.next('room');
+      const guest = await connect(s.port, s.origin);
+      await hello(guest);
+      guest.send({ t: 'join', code: room.code });
+      const seat = await guest.next('room');
+      await guest.next('start');
+      await host.next('start');
+
+      // The guest's network dies without a goodbye.
+      guest.ws.terminate();
+      assert.deepEqual(await host.next('wait'), { t: 'wait', s: 5 });
+      assert.equal(await status(s.port), 'busy');
+
+      // A stranger with a guessed token gets nothing.
+      const stranger = await connect(s.port, s.origin);
+      await hello(stranger);
+      stranger.send({ t: 'resume', code: room.code, token: '0'.repeat(32) });
+      assert.deepEqual(await stranger.next('reject'), { t: 'reject', reason: 'bad_code' });
+      stranger.ws.close();
+
+      const back = await connect(s.port, s.origin);
+      await hello(back);
+      back.send({ t: 'resume', code: room.code, token: seat.token });
+      const again = await back.next('room');
+      assert.equal(again.seat, 1);
+      const resumed = await back.next('start');
+      const hostResumed = await host.next('start');
+      assert.deepEqual(resumed.score, [0, 0]);
+      assert.ok(resumed.seq > 0 && hostResumed.seq > 0);
+
+      // Play goes on from the new sequence numbers.
+      for (let i = 0; i < 3; i++) back.send({ t: 'in', s: resumed.seq + i, k: KEY_FORWARD });
+      let snap = await back.next('snap');
+      for (let i = 0; i < 20 && snap.ack < resumed.seq + 2; i++) snap = await back.next('snap');
+      assert.equal(snap.ack, resumed.seq + 2);
+      // Closing the tab without "leave" is a drop too; an explicit leave ends the match at once.
+      host.send({ t: 'leave' });
+      assert.deepEqual(await back.next('end'), { t: 'end', reason: 'opponent_left' });
+    } finally {
+      await s.game.close();
+    }
+  });
+
+  test('closing the page ("going away") is leaving, not a drop', async () => {
+    const s = await start({ reconnectHoldMs: 5000 });
+    try {
+      const host = await connect(s.port, s.origin);
+      await hello(host);
+      host.send({ t: 'create' });
+      const room = await host.next('room');
+      const guest = await connect(s.port, s.origin);
+      await hello(guest);
+      guest.send({ t: 'join', code: room.code });
+      await guest.next('start');
+      guest.ws.close(1001);
+      assert.deepEqual(await host.next('end'), { t: 'end', reason: 'opponent_left' });
+      assert.equal(host.inbox.find((m) => m.t === 'wait'), undefined);
+    } finally {
+      await s.game.close();
+    }
+  });
+
+  test('a seat that is not reclaimed in time ends the match', async () => {
+    const s = await start({ reconnectHoldMs: 200 });
+    try {
+      const host = await connect(s.port, s.origin);
+      await hello(host);
+      host.send({ t: 'create' });
+      const room = await host.next('room');
+      const guest = await connect(s.port, s.origin);
+      await hello(guest);
+      guest.send({ t: 'join', code: room.code });
+      await guest.next('start');
+      guest.ws.terminate();
+      await host.next('wait');
+      assert.deepEqual(await host.next('end'), { t: 'end', reason: 'opponent_left' });
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(await status(s.port), 'free');
+    } finally {
+      await s.game.close();
+    }
+  });
+
   test('a waiting room expires', async () => {
     const s = await start({ waitingRoomTimeoutMs: 200 });
     try {

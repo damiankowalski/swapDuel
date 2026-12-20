@@ -42,6 +42,9 @@ needs ammo, a new key press and 0.3 s since the last one, and at most 64 snowbal
 - **Client IP:** taken from a configurable header set by the trusted front door (`CLIENT_IP_HEADER`), and only when
   that is configured; otherwise the socket address. When configured and missing, the upgrade is refused (400). The
   header is trusted only because the process is unreachable except through the front door (§4).
+- **Reconnect tokens** (ADR-018): 128 random bits per seat from `crypto.randomBytes`, compared in constant time,
+  replaced after every use, kept in memory only and never logged. A wrong resume counts as a wrong room code. A held
+  seat pauses the match for at most `RECONNECT_HOLD_S` (15 s, at most 120), so a dropped player cannot hold the slot.
 - **One match at a time** (ADR-005) with timeouts, so floods of rooms are impossible and an abandoned tab cannot hold
   the slot.
 - **HTTP surface:** only `GET /`, the built static file, `GET /status` and the `/ws` upgrade; everything else 404. No

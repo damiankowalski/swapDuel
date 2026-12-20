@@ -41,6 +41,8 @@ export function addSparkle<M extends THREE.MeshStandardMaterial>(mat: M, density
   return mat;
 }
 
+/** Side of the derived normal maps (the source textures are 512 px). */
+const NORMAL_MAP_SIZE = 512;
 const normalSources = new Map<string, THREE.Texture>();
 
 /**
@@ -51,18 +53,19 @@ export function normalMapFrom(url: string, strength: number, rx: number, ry: num
   const key = `${url}|${strength}`;
   let base = normalSources.get(key);
   if (!base) {
-    // A flat 1 x 1 normal until the image is filtered; clones share the image, so they all update with it.
+    // A flat normal until the image is filtered; clones share this canvas, so they all update with it. The GPU
+    // texture is allocated at this size, so the filtered image is drawn into the same canvas, never swapped in.
     const flat = document.createElement('canvas');
-    flat.width = flat.height = 1;
+    flat.width = flat.height = NORMAL_MAP_SIZE;
     const fg = flat.getContext('2d')!;
     fg.fillStyle = 'rgb(128,128,255)';
-    fg.fillRect(0, 0, 1, 1);
+    fg.fillRect(0, 0, NORMAL_MAP_SIZE, NORMAL_MAP_SIZE);
     const tex = new THREE.Texture(flat);
     base = tex;
     normalSources.set(key, tex);
     const img = new Image();
     img.onload = () => {
-      tex.image = sobel(img, strength);
+      fg.drawImage(sobel(img, strength), 0, 0, NORMAL_MAP_SIZE, NORMAL_MAP_SIZE);
       tex.needsUpdate = true;
     };
     img.src = url;

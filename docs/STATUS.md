@@ -5,11 +5,14 @@
 
 ## Works
 
-- **Graphics quality presets (P4d, this version):** Low (default, the v0.8.0 look), High and Ultra, chosen in the
+- **Graphics quality presets (P4d, v0.10.0, this version):** Low (default, the v0.8.0 look), High and Ultra, chosen in the
   menu or with `G` in play and kept in `localStorage`. High/Ultra: physical sky that also lights the scene, a low warm
   sun with shadows (2048/4096 map), GTAO ambient occlusion, bloom, SMAA, normal maps from the textures, glittering
   snow, snow caps, lanterns, a pine forest and hills; falling snow now runs on the GPU in every preset (700 / 5000 /
   10000 flakes). Estimated cost on an RTX 3060 at 1080p: Ultra about 5-8 ms per frame. Build about 1.04 MB.
+- **Reconnect (v0.9.0):** a dropped connection during a match pauses it and holds the seat for 15 s; the client
+  reconnects by itself and the match resumes with the same score after a 3 s countdown. The other player sees
+  "Your opponent's connection dropped". Closing the tab still ends the match at once. Protocol v5 (ADR-018).
 - **Tunnel connector (v0.8.1):** `cloudflared` 2026.11.2 (was 2026.10.7); Dependabot now proposes updates of the
   compose file's images weekly, only releases at least 14 days old; `ws` 8.23.3 (fixes two remote DoS advisories in
   8.23.2), Vite 8.4.1. No game changes.
@@ -26,12 +29,12 @@
 - **Match rules (P4a):** first to 10 wins; end screen with Rematch (both must ask, 60 s); 3-2-1
   countdown; 1.5 s spawn protection with blinking; a ring under your own fighter; the training bot aims and throws.
 
-- **Quality:** 119 tests (unit, socket integration, camera metrics under simulated lag); CI also starts the hardened
+- **Quality:** 132 tests (unit, socket integration, camera metrics under simulated lag); CI also starts the hardened
   image; release workflow publishes the image on a tag.
 
 ## Known problems
 
-- **No reconnect:** a dropped connection ends the match for both (ADR-012).
+- **Reconnect limits:** a page reload, a drop on the end screen or a server restart still ends the match.
 - **No lag compensation:** the thrower leads a moving target a bit more at high ping.
 - **Own snowball vs server:** our own throw is predicted; near misses can look like hits until the server decides.
 - **Uncapped stock** may reward hiding (`MAX_AMMO`); first-to-10 should limit it, to be judged in play.
@@ -42,5 +45,7 @@
 
 ## Next step
 
-Damian reviews P4d on his own machine (Low unchanged, High/Ultra look and frame rate, `G` mid-match). It lands after
-the reconnect package (v0.9.0) and is tagged `v0.10.0`.
+Damian tags `v0.8.1` and `v0.9.0` and updates the server if not done yet; reconnect is to be tried on the real
+deployment (switch one phone between Wi-Fi and mobile data mid-match). Damian reviews P4d on his own machine (Low
+unchanged, High/Ultra look and frame rate, `G` mid-match); it becomes v0.10.0. Then a per-IP room cool-down, lag
+compensation, mouse aim.

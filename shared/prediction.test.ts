@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyInput } from './netsim.ts';
+import { MAPS } from './maps.ts';
 import type { PlayerState } from './player.ts';
 import { Predictor } from './prediction.ts';
 import { KEY_FORWARD, KEY_TURN_LEFT } from './protocol.ts';
@@ -41,4 +42,10 @@ test('a large correction (respawn) snaps', () => {
   p.reconcile(0, { x: -7, z: -7, yaw: 1 });
   const drawn = p.render(0.5, 1 / 60);
   assert.deepEqual([drawn.x, drawn.z], [-7, -7]);
+});
+
+test('after a reconnect the predictor continues from the sequence number the server gives', () => {
+  const p = new Predictor({ x: 0, z: 6, yaw: 0 }, MAPS.classic, 1912);
+  assert.equal(p.step(0).s, 1912);
+  assert.equal(p.step(0).s, 1913);
 });
