@@ -26,7 +26,7 @@ export interface SessionHandlers {
   onOver(score: [number, number], winner: 'you' | 'opp'): void;
   onRematchWanted(): void;
   onSnapshot(tick: number, score: [number, number], events: GameEvent[]): void;
-  onReject(reason: RejectReason): void;
+  onReject(reason: RejectReason, seconds: number): void;
   onEnd(reason: EndReason): void;
   onClosed(): void;
   /** Our connection dropped during a match; the session is trying to get the seat back. */
@@ -310,7 +310,7 @@ export class OnlineSession {
       case 'reject':
         // A refused resume: the seat is gone (the hold ran out or the room closed).
         if (this.reconnectUntil !== null) return this.giveUp();
-        this.handlers.onReject(msg.reason);
+        this.handlers.onReject(msg.reason, msg.reason === 'cooldown' ? msg.s : 0);
         return;
       case 'end':
         this.finished = true;

@@ -26,7 +26,7 @@ of the screen (the point they look from), so you throw your snowball's arc towar
 
 ## Repository map
 
-Today (P4d, v0.10.0):
+Today (v0.11.0):
 
 ```
 swapduel/

@@ -45,6 +45,9 @@ needs ammo, a new key press and 0.3 s since the last one, and at most 64 snowbal
 - **Reconnect tokens** (ADR-018): 128 random bits per seat from `crypto.randomBytes`, compared in constant time,
   replaced after every use, kept in memory only and never logged. A wrong resume counts as a wrong room code. A held
   seat pauses the match for at most `RECONNECT_HOLD_S` (15 s, at most 120), so a dropped player cannot hold the slot.
+- **Room cool-down** (ADR-020): the host of a room that closed unplayed waits up to 60 s before creating another, by
+  IPv4 address or IPv6 /64. The address is kept only in memory, while the room is open and until the wait is over, and
+  is never logged. It slows down one client; it does not stop sham matches played out on purpose or many addresses.
 - **One match at a time** (ADR-005) with timeouts, so floods of rooms are impossible and an abandoned tab cannot hold
   the slot.
 - **HTTP surface:** only `GET /`, the built static file, `GET /status` and the `/ws` upgrade; everything else 404. No

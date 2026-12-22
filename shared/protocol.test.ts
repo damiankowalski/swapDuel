@@ -49,6 +49,8 @@ test('server messages are validated by the client too', () => {
   assert.equal(parseServerMessage(JSON.stringify({ ...snap, ev: [{ k: 'throw', by: 'you', id: 1, from: [0, 0, 0], vel: [999, 0, 0] }] })), null);
   assert.deepEqual(parseServerMessage('{"t":"reject","reason":"busy"}'), { t: 'reject', reason: 'busy' });
   assert.equal(parseServerMessage('{"t":"reject","reason":"whatever"}'), null);
+  assert.deepEqual(parseServerMessage('{"t":"reject","reason":"cooldown","s":42}'), { t: 'reject', reason: 'cooldown', s: 42 });
+  assert.equal(parseServerMessage('{"t":"reject","reason":"cooldown"}'), null);
   assert.deepEqual(parseServerMessage('{"t":"end","reason":"room_expired"}'), { t: 'end', reason: 'room_expired' });
 });
 
