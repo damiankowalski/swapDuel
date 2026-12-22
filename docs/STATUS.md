@@ -1,10 +1,15 @@
 # Status
 
-**Version:** v0.9.0 candidate (reconnect into a running match) · **Deployed:** v0.8.0 at
+**Version:** v0.10.0 candidate (P4d graphics quality presets in review) · **Deployed:** v0.8.0 at
 `https://swapduel.damiankowalski.pl` behind an invite-only access gate · **Updated:** 20 Dec 2026
 
 ## Works
 
+- **Graphics quality presets (P4d, v0.10.0, this version):** Low (default, the v0.8.0 look), High and Ultra, chosen in the
+  menu or with `G` in play and kept in `localStorage`. High/Ultra: physical sky that also lights the scene, a low warm
+  sun with shadows (2048/4096 map), GTAO ambient occlusion, bloom, SMAA, normal maps from the textures, glittering
+  snow, snow caps, lanterns, a pine forest and hills; falling snow now runs on the GPU in every preset (700 / 5000 /
+  10000 flakes). Estimated cost on an RTX 3060 at 1080p: Ultra about 5-8 ms per frame. Build about 1.04 MB.
 - **Reconnect (v0.9.0):** a dropped connection during a match pauses it and holds the seat for 15 s; the client
   reconnects by itself and the match resumes with the same score after a 3 s countdown. The other player sees
   "Your opponent's connection dropped". Closing the tab still ends the match at once. Protocol v5 (ADR-018).
@@ -34,10 +39,13 @@
 - **Own snowball vs server:** our own throw is predicted; near misses can look like hits until the server decides.
 - **Uncapped stock** may reward hiding (`MAX_AMMO`); first-to-10 should limit it, to be judged in play.
 - **No room-creation cool-down per IP:** fine behind the access gate, needed before going public.
+- **Presets not measured on real hardware:** the agent has no GPU; High/Ultra were checked in a software renderer
+  (look, no errors), not for frame rate. The sun can glare when you look towards it in High/Ultra.
 - **Textures repeat visibly** on large surfaces (P4c).
 
 ## Next step
 
-Damian tags `v0.8.1` and updates the server if not done yet. Reconnect (v0.9.0) is to be tried on the real
-deployment: start a match, switch one phone between Wi-Fi and mobile data, and check that the match resumes. The
-graphics presets pull request (#20) follows and becomes v0.10.0. Then a per-IP room cool-down, lag compensation, mouse aim.
+Damian tags `v0.8.1` and `v0.9.0` and updates the server if not done yet; reconnect is to be tried on the real
+deployment (switch one phone between Wi-Fi and mobile data mid-match). Damian reviews P4d on his own machine (Low
+unchanged, High/Ultra look and frame rate, `G` mid-match); it becomes v0.10.0. Then a per-IP room cool-down, lag
+compensation, mouse aim.

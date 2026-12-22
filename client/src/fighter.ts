@@ -2,6 +2,7 @@
 // the hit volumes in shared/constants.ts: a body about 0.9 m wide up to 1.8 m and a head centred at 1.75 m.
 import * as THREE from 'three';
 import type { Transient } from './effects.ts';
+import { lumpNormalMap } from './surface.ts';
 import { HEAD_CENTER_Y, HEAD_RADIUS } from '../../shared/constants.ts';
 import type { Pose } from '../../shared/protocol.ts';
 import { isTeleport, POP_ANIM, popScale, sink, SINK_ANIM, STRIDE, throwArm, waddle } from './anim.ts';
@@ -11,6 +12,18 @@ const snowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.8
 const coalMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.6 });
 const carrotMat = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.6 });
 const stickMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.9 });
+const lumps = lumpNormalMap(2, 2);
+
+/**
+ * The snow of every snowman in the chosen look (ADR-019): v0.8.0's flat snow, or, lit by the sky, soft lumps and no
+ * emissive lift (image-based light already fills the shade).
+ */
+export function setFighterLook(pbr: boolean): void {
+  snowMat.emissive.set(pbr ? 0x000000 : 0x27303c);
+  snowMat.normalMap = pbr ? lumps : null;
+  snowMat.normalScale.set(0.6, 0.6);
+  snowMat.needsUpdate = true;
+}
 
 function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
@@ -72,6 +85,10 @@ export class Fighter {
     this.armR = makeArm(1);
     b.add(this.armL, this.armR);
     this.root.add(b);
+    b.traverse((o) => {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
   }
 
   /** Starts the throwing-arm swing. */

@@ -37,7 +37,7 @@ ditch, the map choice and the bot.
 
 Built as planned (ADR-015): arena "Frozen moat", 28 x 28 m, ditch 1.6 m wide and 1.2 m deep, three crates.
 
-### P4c - Winter look and sound · M · v0.8.0 · *in review*
+### P4c - Winter look and sound · M · v0.8.0 · *done*
 
 Textures generated locally by the owner's image models (snow ground, walls, crates, sky; small files, licences
 checked), snowmen fighters built from simple shapes, simple animations in code (walk, throw, hit, fall), sounds
@@ -55,6 +55,18 @@ resumes with the same score after a countdown. Protocol v5 (ADR-018).
 
 **Done when:** a cut connection in the middle of a match comes back without losing the score; an expired hold ends
 the match for the other player; tests cover the hold, the resume, the token and the expiry.
+
+### P4d - Graphics quality presets · M · v0.10.0 · *in review*
+
+The owner asked for the best look Three.js can give on a GeForce RTX 3060-class card, after seeing a standalone demo.
+Three presets: **Low** (default, the v0.8.0 look, for laptops and phones), **High** and **Ultra** (physical sky with
+image-based lighting, shadows, GTAO, bloom, SMAA, normal maps, glittering snow, lanterns, forest, hills). Chosen in
+the menu or with `G`, kept in the browser. Each player picks their own; nothing changes in the protocol or the server.
+
+**Done when:** Low looks and costs as v0.8.0; High/Ultra run without errors on both maps; presets are tested; the
+build stays about 1 MB.
+
+Built as planned (ADR-019). Build about 1.04 MB (the post-processing passes).
 
 ## Later
 

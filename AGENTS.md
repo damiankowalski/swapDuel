@@ -11,7 +11,7 @@ of the screen (the point they look from), so you throw your snowball's arc towar
 
 - 1v1 on a square arena: **Classic** (20 x 20 m, one crate) or **Frozen moat** (28 x 28 m, three crates, a ditch
   along the walls; falling in gives the opponent a point). The host picks the arena.
-- Controls: `W A S D` move, `<-` `->` turn, `Space` throw a snowball, `V` toggle view (opponent's eyes <-> own), `M` sound on/off.
+- Controls: `W A S D` move, `<-` `->` turn, `Space` throw a snowball, `V` toggle view (opponent's eyes <-> own), `M` sound on/off, `G` graphics quality (Low default, High, Ultra).
 - Snowballs fly in an arc (about 18 m); 5 at the start, one more every 10 s, no cap. A dashed arc and the reticle
   show where the next one lands.
 - A match is first to 10 points, after a 3-2-1 countdown; then a rematch. 1.5 s of spawn protection after a hit.
@@ -26,14 +26,16 @@ of the screen (the point they look from), so you throw your snowball's arc towar
 
 ## Repository map
 
-Today (P4c, v0.8.0):
+Today (P4d, v0.10.0):
 
 ```
 swapduel/
 ├─ client/                Vite entry: index.html (markup + CSS), src/main.ts (game loop, input, HUD, training),
 │                         src/net.ts (online session: WebSocket, prediction, interpolation, dev lag simulator),
-│                         src/scenery.ts, fighter.ts, effects.ts, sound.ts (look and sound), src/anim.ts (pure
-│                         animation curves, tested), assets/ (generated textures, inlined by the build)
+│                         src/scenery.ts, fighter.ts, effects.ts, sound.ts (look and sound), src/graphics.ts
+│                         (renderer, sky, light, post-processing), src/surface.ts (normal maps, glittering snow),
+│                         src/quality.ts (presets, tested), src/anim.ts (pure animation curves, tested),
+│                         assets/ (generated textures, inlined by the build)
 ├─ server/                game server, TypeScript run directly by Node: app.ts (HTTP + WebSocket, limits),
 │                         rooms.ts (codes, MAX_ROOMS, timeouts), match.ts (authoritative 30 Hz simulation),
 │                         config.ts (environment), limits.ts, main.ts (entry); *.test.ts next to them

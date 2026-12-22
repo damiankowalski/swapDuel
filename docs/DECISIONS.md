@@ -295,6 +295,8 @@ GitHub auto-merge for Dependabot only.
 end; waiting for a click only delays security fixes such as `ws` 8.23.2. Releases remain the owner's checkpoint, so
 nothing reaches players without the owner.
 
+---
+
 ## ADR-018 - Reconnect into a running match: a held seat and a paused match
 
 **Date:** 2026-12-20 · **Status:** accepted (agent's design, the "Later" item from ADR-012)
@@ -314,3 +316,27 @@ an epoch field in every `in` message instead of the sequence jump.
 every client already has. Holding for 15 s covers a Wi-Fi <-> mobile data switch (the heartbeat notices a dead
 socket within about 10 s) without letting an abandoned tab block the only match slot for long. Closing the tab is
 still leaving, so the opponent is not kept waiting for someone who is gone.
+
+---
+
+## ADR-019 - Graphics quality presets with Three.js post-processing
+
+**Date:** 2026-12-20 · **Status:** proposed (package P4d, v0.10.0)
+
+**Decision.** Three presets in `client/src/quality.ts`: Low (default; exactly the v0.8.0 look), High and Ultra.
+High/Ultra use only what ships with Three.js 0.187 (`three/addons`): the `Sky` shader as the background and, through a
+PMREM environment map, as the scene's light; ACES tone mapping; a low sun with a PCF shadow map (2048 / 4096); the
+`EffectComposer` chain RenderPass -> GTAOPass -> UnrealBloomPass (threshold above lit snow) -> SMAAPass ->
+OutputPass. Normal maps are derived at load time from the existing textures (Sobel on brightness) and snow glitters
+through a small `onBeforeCompile` patch; lanterns, an instanced pine forest and hills are built in code. Falling snow
+moves in a vertex shader in every preset. The choice is per player (`G`, the menu, `localStorage`); the opponent's
+preset does not matter.
+
+**Alternatives.** WebGPU renderer with TSL post-processing (newer, but browser support and the effects' maturity
+vary); a third-party post-processing library such as `postprocessing` (a new dependency for what the built-in passes
+already do); baked lighting and new textures (bigger build, an asset pipeline); one high-quality look for everybody
+(too slow on the laptops and phones the second player may use).
+
+**Reason.** No new dependency and no new assets: the build grows about 140 kB of code. Low stays the default so a
+weak device never pays for effects; a dedicated card (RTX 3060 class) runs Ultra at an estimated 5-8 ms a frame at
+1080p, measured in a standalone demo only by estimate, since the agent has no GPU.
