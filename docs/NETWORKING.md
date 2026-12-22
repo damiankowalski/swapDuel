@@ -29,7 +29,8 @@ Browser B ──wss://host/ws──┘                       └── room stat
   `MAX_ROOMS` (default `1`), `ALLOWED_ORIGINS` (comma-separated exact origins; required when `HOST` is not loopback;
   the local default allows ports 8080 and 5173), `CLIENT_IP_HEADER` (unset = use the socket address),
   `MAX_CONNECTIONS` (16), `MAX_CONNECTIONS_PER_IP` (4), `MAX_PENDING_HANDSHAKES` (8), and the timeouts below in
-  seconds (`HANDSHAKE_TIMEOUT_S`, `WAITING_ROOM_TIMEOUT_S`, `IDLE_TIMEOUT_S`, `HEARTBEAT_INTERVAL_S`, `MATCH_MAX_S`, `REMATCH_TIMEOUT_S`, `RECONNECT_HOLD_S`).
+  seconds (`HANDSHAKE_TIMEOUT_S`, `WAITING_ROOM_TIMEOUT_S`, `IDLE_TIMEOUT_S`, `HEARTBEAT_INTERVAL_S`, `MATCH_MAX_S`, `REMATCH_TIMEOUT_S`, `RECONNECT_HOLD_S`,
+  `ROOM_COOLDOWN_S`).
 
 ## 3. Connection lifecycle and handshake
 
@@ -39,7 +40,7 @@ Browser B ──wss://host/ws──┘                       └── room stat
 2. Client sends `hello { v: PROTOCOL_VERSION }` within 5 s *(tune)*, otherwise the socket is closed.
 3. Server answers `welcome { v, tickHz: 30, serverTick }` or `reject { reason }` and closes. Reasons:
    `version` (client shows "A new version is available - reload the page"), `busy`, `full`, `bad_code`, `timeout`,
-   `protocol`.
+   `protocol`, `cooldown` (with `s`, the seconds left; §4).
 4. Client sends `create { map? }` (the arena: `classic` by default, or `moat`) or `join { code }`; server answers
    `room { code, seat, token }` or `reject`. `token` is the seat's resume secret (§10).
 5. When the second player joins, the server starts the match at once: `start { tick, you, opp, go, map, score, seq }`
@@ -79,9 +80,12 @@ come from the same build (ADR-004), so a mismatch means a stale tab after a depl
 | Finished match waiting for a rematch | 60 s | Close room (`room_expired`) |
 | Seat held after a dropped socket in a running match | 15 s (`RECONNECT_HOLD_S`, 5-120) | Close room, the other player gets `opponent_left` (§10) |
 
-- Not implemented yet: a short per-IP cool-down for creating a room after one expired unused, so one client cannot
-  hold the only slot by re-creating it forever. Not needed while the access gate is in front (ADR-009); required
-  before the game is opened to the public.
+- **Room cool-down per IP** (ADR-020), so one client cannot hold the only slot by re-creating a room forever. When a
+  room closes unplayed (no match ever started, or it ended as `idle`), its host may not create another for as long as
+  the room was held, at most `ROOM_COOLDOWN_S` (60 s; 0-3600, 0 = off). `create` then gets
+  `reject { reason: "cooldown", s }` on any socket from that address; the socket stays open. `join` and `resume` are
+  never limited. Clients are told apart by IPv4 address or IPv6 /64 network. When the slot is taken the answer is
+  `busy`, whatever the cool-down.
 
 `GET /status` returns `{ "state": "free" | "busy", "protocol": <int> }` with `Cache-Control: no-store`. It says
 nothing about players, codes or addresses.

@@ -12,6 +12,8 @@ test('defaults are local and safe', () => {
   assert.equal(c.waitingRoomTimeoutMs, 180_000);
   assert.equal(c.matchMaxMs, 1_200_000);
   assert.equal(c.reconnectHoldMs, 15_000);
+  assert.equal(c.roomCooldownMs, 60_000);
+  assert.equal(loadConfig({ ROOM_COOLDOWN_S: '0' }, '/dist').roomCooldownMs, 0);
 });
 
 test('a public bind needs explicit origins', () => {
@@ -28,4 +30,5 @@ test('bad values are refused', () => {
   assert.throws(() => loadConfig({ ALLOWED_ORIGINS: 'ftp://game.example' }, '/dist'));
   assert.throws(() => loadConfig({ CLIENT_IP_HEADER: 'bad header' }, '/dist'));
   assert.throws(() => loadConfig({ RECONNECT_HOLD_S: '1' }, '/dist'));
+  assert.throws(() => loadConfig({ ROOM_COOLDOWN_S: '-1' }, '/dist'));
 });

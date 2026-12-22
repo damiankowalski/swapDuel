@@ -5,6 +5,7 @@ import { MAPS, type MapId } from '../shared/maps.ts';
 import { createRoomCode, type RandomInt } from '../shared/room-code.ts';
 import { type EndReason, type ServerMessage } from '../shared/protocol.ts';
 import type { Rng } from '../shared/rng.ts';
+import { RoomCooldown } from './limits.ts';
 import { Match, type Seat } from './match.ts';
 
 /** What a room needs from a connection; the WebSocket layer implements it. */
@@ -22,6 +23,8 @@ export interface RoomTimeouts {
   rematchTimeoutMs: number;
   /** How long the seat of a player whose connection dropped is held during a match (docs/NETWORKING.md §10). */
   reconnectHoldMs: number;
+  /** Longest wait before the host of a room that closed unplayed may create another (docs/NETWORKING.md §4). */
+  roomCooldownMs: number;
   /** Countdown before a match starts or resumes (s); tests use 0. */
   countdownSeconds?: number;
 }
@@ -37,6 +40,8 @@ function sameToken(a: string, b: string): boolean {
 
 interface Room {
   code: string;
+  /** Who created it, for the room cool-down (`addressGroup` of the client IP); never logged. */
+  host: string;
   seats: [Player, Player | null];
   createdAt: number;
   match: Match | null;
@@ -54,7 +59,7 @@ interface Room {
   pausedAt: number | null;
 }
 
-export type CreateResult = { ok: true; code: string } | { ok: false; reason: 'busy' };
+export type CreateResult = { ok: true; code: string } | { ok: false; reason: 'busy' } | { ok: false; reason: 'cooldown'; s: number };
 export type JoinResult = { ok: true } | { ok: false; reason: 'bad_code' | 'full' };
 export type ResumeResult = { ok: true } | { ok: false; reason: 'bad_code' };
 
@@ -66,6 +71,7 @@ export class RoomManager {
   private readonly rng: Rng;
   private readonly randomInt: RandomInt;
   private readonly newToken: () => string;
+  private readonly cooldown: RoomCooldown;
   onEvent: (event: string, fields?: Record<string, unknown>) => void = () => {};
 
   constructor(maxRooms: number, timeouts: RoomTimeouts, rng: Rng, randomInt: RandomInt, newToken = newResumeToken) {
@@ -74,6 +80,7 @@ export class RoomManager {
     this.rng = rng;
     this.randomInt = randomInt;
     this.newToken = newToken;
+    this.cooldown = new RoomCooldown(timeouts.roomCooldownMs);
   }
 
   private get countdown(): number {
@@ -94,13 +101,16 @@ export class RoomManager {
     return { room, seat: room.seats[0] === player ? 0 : 1 };
   }
 
-  create(player: Player, now: number, map: MapId = 'classic'): CreateResult {
+  /** `host` identifies the client across connections (its address group), for the cool-down. */
+  create(player: Player, host: string, now: number, map: MapId = 'classic'): CreateResult {
     if (this.busy) return { ok: false, reason: 'busy' };
+    const wait = this.cooldown.remaining(host, now);
+    if (wait > 0) return { ok: false, reason: 'cooldown', s: Math.ceil(wait / 1000) };
     let code: string;
     do code = createRoomCode(this.randomInt);
     while (this.rooms.has(code));
     const room: Room = {
-      code, seats: [player, null], createdAt: now, match: null, startedAt: 0, overAt: null, rematch: [false, false], map,
+      code, host, seats: [player, null], createdAt: now, match: null, startedAt: 0, overAt: null, rematch: [false, false], map,
       tokens: [this.newToken(), null], away: [null, null], pausedAt: null,
     };
     this.rooms.set(code, room);
@@ -157,7 +167,7 @@ export class RoomManager {
     const found = this.roomOf(player);
     if (!found) return;
     const { room, seat } = found;
-    if (!this.running(room)) return this.leave(player);
+    if (!this.running(room)) return this.leave(player, now);
     this.byPlayer.delete(player);
     room.away[seat] = now;
     room.pausedAt ??= now;
@@ -224,12 +234,12 @@ export class RoomManager {
   }
 
   /** A player left (or broke the protocol): the room closes. */
-  leave(player: Player): void {
+  leave(player: Player, now: number): void {
     const found = this.roomOf(player);
     if (!found) return;
     const other = found.seat === 0 ? 1 : 0;
     const opponent = found.room.away[other] === null ? found.room.seats[other] : null;
-    this.close(found.room, opponent ? new Map([[opponent, 'opponent_left' as EndReason]]) : new Map(), 'left');
+    this.close(found.room, opponent ? new Map([[opponent, 'opponent_left' as EndReason]]) : new Map(), 'left', now);
   }
 
   /** One 30 Hz tick: timeouts, then every running match steps and sends snapshots. */
@@ -237,7 +247,7 @@ export class RoomManager {
     for (const room of [...this.rooms.values()]) {
       if (!room.match) {
         if (now - room.createdAt >= this.timeouts.waitingRoomTimeoutMs) {
-          this.close(room, new Map([[room.seats[0], 'room_expired' as EndReason]]), 'room_expired');
+          this.close(room, new Map([[room.seats[0], 'room_expired' as EndReason]]), 'room_expired', now);
         }
         continue;
       }
@@ -247,23 +257,23 @@ export class RoomManager {
         if (expired) {
           const notify = new Map<Player, EndReason>();
           for (const s of [0, 1] as const) if (room.away[s] === null) notify.set(room.seats[s]!, 'opponent_left');
-          this.close(room, notify, 'reconnect_timeout');
+          this.close(room, notify, 'reconnect_timeout', now);
         }
         continue;
       }
       if (room.overAt !== null) {
-        if (now - room.overAt >= this.timeouts.rematchTimeoutMs) this.closeAll(room, 'room_expired');
+        if (now - room.overAt >= this.timeouts.rematchTimeoutMs) this.closeAll(room, 'room_expired', now);
         continue;
       }
       if (now - room.startedAt >= this.timeouts.matchMaxMs) {
-        this.closeAll(room, 'time_limit');
+        this.closeAll(room, 'time_limit', now);
         continue;
       }
       const idleSeat = ([0, 1] as const).find((s) => room.match!.idleSeconds(s) * 1000 >= this.timeouts.idleTimeoutMs);
       if (idleSeat !== undefined) {
         const idle = room.seats[idleSeat]!;
         const other = room.seats[idleSeat === 0 ? 1 : 0]!;
-        this.close(room, new Map<Player, EndReason>([[idle, 'idle'], [other, 'opponent_left']]), 'idle');
+        this.close(room, new Map<Player, EndReason>([[idle, 'idle'], [other, 'opponent_left']]), 'idle', now);
         continue;
       }
       const match = room.match;
@@ -283,21 +293,23 @@ export class RoomManager {
   }
 
   /** Ends every room (server shutdown). */
-  shutdown(): void {
-    for (const room of [...this.rooms.values()]) this.closeAll(room, 'server_shutdown');
+  shutdown(now: number): void {
+    for (const room of [...this.rooms.values()]) this.closeAll(room, 'server_shutdown', now);
   }
 
-  private closeAll(room: Room, reason: EndReason): void {
+  private closeAll(room: Room, reason: EndReason, now: number): void {
     const notify = new Map<Player, EndReason>();
     for (const s of [0, 1] as const) {
       const p = room.seats[s];
       if (p && room.away[s] === null) notify.set(p, reason);
     }
-    this.close(room, notify, reason);
+    this.close(room, notify, reason, now);
   }
 
-  private close(room: Room, notify: Map<Player, EndReason>, why: string): void {
+  private close(room: Room, notify: Map<Player, EndReason>, why: string, now: number): void {
     this.rooms.delete(room.code);
+    // Nobody joined, or a player never moved: the slot was held for nothing.
+    if (!room.match || why === 'idle') this.cooldown.start(room.host, now - room.createdAt, now);
     for (const p of room.seats) if (p) this.byPlayer.delete(p);
     for (const [p, reason] of notify) {
       p.send({ t: 'end', reason });

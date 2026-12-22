@@ -340,3 +340,23 @@ already do); baked lighting and new textures (bigger build, an asset pipeline); 
 **Reason.** No new dependency and no new assets: the build grows about 140 kB of code. Low stays the default so a
 weak device never pays for effects; a dedicated card (RTX 3060 class) runs Ultra at an estimated 5-8 ms a frame at
 1080p, measured in a standalone demo only by estimate, since the agent has no GPU.
+
+---
+
+## ADR-020 - Per-IP cool-down after an unplayed room
+
+**Date:** 2026-12-22 · **Status:** accepted (the per-IP room limit from the "Later" list)
+
+**Decision.** Protocol v6. When a room closes without a match having started, or because a player was idle, the client
+that created it must wait before creating another: as long as the room was held, at most 60 s (`ROOM_COOLDOWN_S`).
+The refusal carries the seconds left. Clients are identified by the trusted client IP; IPv6 addresses are grouped by
+/64. Only `create` is affected.
+
+**Alternatives.** A fixed cool-down (punishes a host who cancels at once to change the arena); a quota of rooms per
+hour (blocks friends who play many short games, and still lets a slot be held for the whole quota); a longer, growing
+penalty (more state and harsher on a household or mobile network sharing one address); a cool-down after every
+unfinished match (punishes the host when the opponent quits).
+
+**Reason.** The rule costs a normal player nothing or a few seconds, and leaves other players a gap in which to take
+the slot. A /64 is what one subscriber usually gets, so changing addresses inside it must not help. Sham matches
+played out on purpose are not covered: telling them from real ones is not worth the complexity with one slot.

@@ -15,7 +15,7 @@ import {
   type StatusResponse,
 } from '../shared/protocol.ts';
 import type { Config } from './config.ts';
-import { ConnectionLimiter, TokenBucket } from './limits.ts';
+import { addressGroup, ConnectionLimiter, TokenBucket } from './limits.ts';
 import { RoomManager, type Player } from './rooms.ts';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -102,12 +102,15 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
     alive = true;
     wrongCodes = 0;
     private readonly ws: WebSocket;
+    /** Who this is for the room cool-down; never logged. */
+    private readonly host: string;
     private readonly inputs: TokenBucket;
     private readonly others: TokenBucket;
     private readonly handshakeTimer: NodeJS.Timeout;
 
-    constructor(ws: WebSocket) {
+    constructor(ws: WebSocket, ip: string) {
       this.ws = ws;
+      this.host = addressGroup(ip);
       const t = now();
       this.inputs = new TokenBucket(INPUT_BURST, INPUT_RATE, t);
       this.others = new TokenBucket(OTHER_BURST, OTHER_RATE, t);
@@ -139,7 +142,7 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
       if (this.state === 'closing') return;
       this.state = 'closing';
       count(metrics.closed, why);
-      rooms.leave(this);
+      rooms.leave(this, now());
       this.ws.close(code, why);
     }
 
@@ -173,8 +176,9 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
 
         case 'lobby':
           if (msg.t === 'create') {
-            const r = rooms.create(this, now(), msg.map);
+            const r = rooms.create(this, this.host, now(), msg.map);
             if (r.ok) this.state = 'room';
+            else if (r.reason === 'cooldown') this.send({ t: 'reject', reason: 'cooldown', s: r.s });
             else this.send({ t: 'reject', reason: r.reason });
             return;
           }
@@ -213,7 +217,7 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
             return;
           }
           if (msg.t === 'leave') {
-            rooms.leave(this);
+            rooms.leave(this, now());
             return this.end();
           }
           return this.fail(1008, 'protocol');
@@ -225,7 +229,7 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
       this.state = 'closing';
       // 1001 "going away": the browser closed the tab or left the page, so the token is gone with it.
       // Any other close (network loss, heartbeat) may come back and the seat is held.
-      if (code === 1001) rooms.leave(this);
+      if (code === 1001) rooms.leave(this, now());
       else rooms.drop(this, now());
       clients.delete(this);
     }
@@ -306,7 +310,7 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
       }
     });
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const client = new Client(ws);
+      const client = new Client(ws, ip);
       clients.add(client);
       ws.on('message', (data, isBinary) => client.onMessage(data, isBinary));
       ws.on('pong', () => (client.alive = true));
@@ -363,7 +367,7 @@ export function createGameServer(config: Config, now: () => number = Date.now): 
       if (tickTimer) clearTimeout(tickTimer);
       clearInterval(heartbeat);
       clearInterval(metricsTimer);
-      rooms.shutdown();
+      rooms.shutdown(now());
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       return new Promise((resolve) => {

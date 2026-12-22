@@ -18,7 +18,7 @@ class FakePlayer implements Player {
   }
 }
 
-const timeouts = { waitingRoomTimeoutMs: 1000, idleTimeoutMs: 2000, matchMaxMs: 10_000, rematchTimeoutMs: 5000, reconnectHoldMs: 3000, countdownSeconds: 0 };
+const timeouts = { waitingRoomTimeoutMs: 1000, idleTimeoutMs: 2000, matchMaxMs: 10_000, rematchTimeoutMs: 5000, reconnectHoldMs: 3000, roomCooldownMs: 600, countdownSeconds: 0 };
 const manager = (max = 1) => {
   const rng = seededRng(1);
   return new RoomManager(max, timeouts, rng, (n) => Math.floor(rng() * n));
@@ -27,17 +27,17 @@ const manager = (max = 1) => {
 test('one room by default: a second create is refused as busy', () => {
   const rooms = manager();
   const a = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   assert.equal(rooms.busy, true);
-  assert.deepEqual(rooms.create(new FakePlayer(), 0), { ok: false, reason: 'busy' });
+  assert.deepEqual(rooms.create(new FakePlayer(), 'host', 0), { ok: false, reason: 'busy' });
 });
 
 test('MAX_ROOMS > 1 allows more rooms', () => {
   const rooms = manager(2);
-  assert.ok(rooms.create(new FakePlayer(), 0).ok);
+  assert.ok(rooms.create(new FakePlayer(), 'host', 0).ok);
   assert.equal(rooms.busy, false);
-  assert.ok(rooms.create(new FakePlayer(), 0).ok);
+  assert.ok(rooms.create(new FakePlayer(), 'host', 0).ok);
   assert.equal(rooms.busy, true);
 });
 
@@ -45,7 +45,7 @@ test('joining starts the match for both; a third player gets "full"; a wrong cod
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   assert.deepEqual(rooms.join(new FakePlayer(), 'ZZZZZ', 0), { ok: false, reason: 'bad_code' });
   assert.deepEqual(rooms.join(b, r.code, 0), { ok: true });
@@ -57,7 +57,7 @@ test('every tick sends each player a snapshot', () => {
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
   rooms.tick(10);
@@ -69,7 +69,7 @@ test('every tick sends each player a snapshot', () => {
 test('a waiting room expires and frees the slot', () => {
   const rooms = manager();
   const a = new FakePlayer();
-  rooms.create(a, 0);
+  rooms.create(a, 'host', 0);
   rooms.tick(999);
   assert.equal(rooms.busy, true);
   rooms.tick(1000);
@@ -82,20 +82,20 @@ test('leaving ends the match for the opponent and frees the slot', () => {
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
-  rooms.leave(b);
+  rooms.leave(b, 0);
   assert.deepEqual(a.last('end'), { t: 'end', reason: 'opponent_left' });
   assert.equal(rooms.busy, false);
-  rooms.leave(b); // leaving twice is harmless
+  rooms.leave(b, 0); // leaving twice is harmless
 });
 
 test('an idle player is disconnected', () => {
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
   let s = 0;
@@ -112,7 +112,7 @@ test('a match ends at the time limit', () => {
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
   rooms.tick(10_000);
@@ -124,7 +124,7 @@ function finishedRoom(): { rooms: RoomManager; a: FakePlayer; b: FakePlayer } {
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
   // Let seat 0 win: put the score one short and land a snowball.
@@ -173,7 +173,7 @@ test('without a rematch the finished room closes after the timeout', () => {
 test('a rematch request during a running match is ignored', () => {
   const rooms = manager();
   const a = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(new FakePlayer(), r.code, 0);
   assert.equal(rooms.requestRematch(a, 1), false);
@@ -183,7 +183,7 @@ test('the host picks the arena; both players learn it from start', () => {
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0, 'moat');
+  const r = rooms.create(a, 'host', 0, 'moat');
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
   assert.equal(a.last('start')?.map, 'moat');
@@ -197,7 +197,7 @@ function runningRoom(): { rooms: RoomManager; a: FakePlayer; b: FakePlayer; code
   const rooms = manager();
   const a = new FakePlayer();
   const b = new FakePlayer();
-  const r = rooms.create(a, 0);
+  const r = rooms.create(a, 'host', 0);
   assert.ok(r.ok);
   rooms.join(b, r.code, 0);
   return { rooms, a, b, code: r.code };
@@ -316,14 +316,14 @@ test('a held seat that leaves for good, or a drop outside a running match, close
   {
     const { rooms, a, b } = runningRoom();
     rooms.drop(b, 100);
-    rooms.leave(a);
+    rooms.leave(a, 0);
     assert.equal(rooms.busy, false);
     assert.equal(b.last('end'), undefined);
   }
   {
     const rooms = manager();
     const a = new FakePlayer();
-    rooms.create(a, 0);
+    rooms.create(a, 'host', 0);
     rooms.drop(a, 10); // waiting room: nothing to hold
     assert.equal(rooms.busy, false);
   }
@@ -334,4 +334,50 @@ test('a held seat that leaves for good, or a drop outside a running match, close
     assert.deepEqual(a.last('end'), { t: 'end', reason: 'opponent_left' });
     assert.deepEqual(rooms.resume(new FakePlayer(), code, b.last('room')!.token, 600), { ok: false, reason: 'bad_code' });
   }
+});
+
+test('a host whose room expired unused waits before creating another; others need not', () => {
+  const rooms = manager();
+  assert.ok(rooms.create(new FakePlayer(), 'x', 0).ok);
+  rooms.tick(1000);
+  assert.equal(rooms.busy, false);
+  assert.deepEqual(rooms.create(new FakePlayer(), 'x', 1000), { ok: false, reason: 'cooldown', s: 1 });
+  assert.ok(rooms.create(new FakePlayer(), 'y', 1000).ok);
+  // The cool-down (600 ms here) is over, but the slot is taken: the refusal says so.
+  assert.deepEqual(rooms.create(new FakePlayer(), 'x', 1600), { ok: false, reason: 'busy' });
+});
+
+test('cancelling a waiting room costs only as long as it was held', () => {
+  const rooms = manager();
+  const a = new FakePlayer();
+  assert.ok(rooms.create(a, 'x', 0).ok);
+  rooms.leave(a, 100);
+  assert.equal(rooms.create(new FakePlayer(), 'x', 199).ok, false);
+  assert.ok(rooms.create(new FakePlayer(), 'x', 200).ok);
+});
+
+test('a dropped host of a waiting room gets the cool-down too', () => {
+  const rooms = manager();
+  const a = new FakePlayer();
+  assert.ok(rooms.create(a, 'x', 0).ok);
+  rooms.drop(a, 900);
+  assert.equal(rooms.create(new FakePlayer(), 'x', 1499).ok, false);
+  assert.ok(rooms.create(new FakePlayer(), 'x', 1500).ok);
+});
+
+test('a played match leaves no cool-down; an idle one does', () => {
+  const rooms = manager();
+  const a = new FakePlayer();
+  const b = new FakePlayer();
+  const r = rooms.create(a, 'x', 0);
+  assert.ok(r.ok);
+  rooms.join(b, r.code, 500);
+  rooms.leave(b, 900);
+  const again = rooms.create(a, 'x', 900);
+  assert.ok(again.ok);
+  rooms.join(b, again.code, 900);
+  let t = 900;
+  while (rooms.busy && t < 5000) rooms.tick((t += 33)); // nobody presses a key
+  assert.deepEqual(a.last('end'), { t: 'end', reason: 'idle' });
+  assert.deepEqual(rooms.create(new FakePlayer(), 'x', t), { ok: false, reason: 'cooldown', s: 1 });
 });

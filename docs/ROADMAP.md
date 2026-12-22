@@ -56,7 +56,7 @@ resumes with the same score after a countdown. Protocol v5 (ADR-018).
 **Done when:** a cut connection in the middle of a match comes back without losing the score; an expired hold ends
 the match for the other player; tests cover the hold, the resume, the token and the expiry.
 
-### P4d - Graphics quality presets · M · v0.10.0 · *in review*
+### P4d - Graphics quality presets · M · v0.10.0 · *done, merged 22 Dec 2026*
 
 The owner asked for the best look Three.js can give on a GeForce RTX 3060-class card, after seeing a standalone demo.
 Three presets: **Low** (default, the v0.8.0 look, for laptops and phones), **High** and **Ultra** (physical sky with
@@ -68,10 +68,17 @@ build stays about 1 MB.
 
 Built as planned (ADR-019). Build about 1.04 MB (the post-processing passes).
 
+### Room cool-down per IP · S · v0.11.0 · *in review*
+
+A client whose room closed unplayed waits before creating another, so it cannot hold the only slot by re-creating a
+room forever. Needed before the game is opened to the public. Protocol v6 (ADR-020).
+
+**Done when:** re-creating an unused room is refused with the time left, also on a new socket; other clients and
+joining are unaffected; tests cover expiry, cancelling, a dropped host, an idle match and IPv6 networks.
+
 ## Later
 
-Lag compensation, mouse aim (pointer lock, pitch), a per-IP room
-cool-down before the game is opened to the public. Kept out on purpose for now (the swapped camera is demanding
+Lag compensation, mouse aim (pointer lock, pitch). Kept out on purpose for now (the swapped camera is demanding
 enough): other weapons, power-ups, more than two players.
 
 ## Decisions taken in P0

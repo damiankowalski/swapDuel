@@ -73,6 +73,7 @@ const REJECT_TEXT: Record<RejectReason, string> = {
   version: 'A new version is available — reload the page.',
   timeout: 'The connection timed out — try again.',
   protocol: 'The server refused the connection.',
+  cooldown: 'You can create another game',
 };
 const END_TEXT: Record<EndReason, string> = {
   opponent_left: 'Your opponent left the match.',
@@ -339,8 +340,8 @@ async function openSession(panel: 'hostStatus' | 'joinStatus'): Promise<OnlineSe
       onOver: (score, winner) => showOver(score, winner),
       onRematchWanted: () => setStatus('overStatus', 'Your opponent wants a rematch!'),
       onSnapshot: (tick, score, events) => onSnapshot(tick, score, events),
-      onReject: (reason) => {
-        setStatus(panel, REJECT_TEXT[reason]);
+      onReject: (reason, seconds) => {
+        setStatus(panel, reason === 'cooldown' ? `${REJECT_TEXT.cooldown} in ${seconds} s.` : REJECT_TEXT[reason]);
         if (reason !== 'bad_code') {
           s.leave();
           if (session === s) session = null;

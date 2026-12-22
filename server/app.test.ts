@@ -379,4 +379,28 @@ describe('rooms and a match over sockets', () => {
       await s.game.close();
     }
   });
+
+  test('after an unused room its host has to wait, on a new socket and from the same IPv6 network too', async () => {
+    const s = await start({ waitingRoomTimeoutMs: 200, clientIpHeader: 'x-client-ip' });
+    try {
+      const from = async (ip: string) => {
+        const c = await connect(s.port, s.origin, { 'x-client-ip': ip });
+        await hello(c);
+        c.send({ t: 'create' });
+        return c;
+      };
+      const host = await from('2001:db8::1');
+      assert.deepEqual(await host.next('end'), { t: 'end', reason: 'room_expired' });
+
+      const again = await from('2001:db8::2');
+      assert.deepEqual(await again.next('reject'), { t: 'reject', reason: 'cooldown', s: 1 });
+      const other = await from('203.0.113.9');
+      const room = await other.next('room');
+      // Only creating is limited: joining a friend's game still works.
+      again.send({ t: 'join', code: room.code });
+      assert.equal((await again.next('room')).seat, 1);
+    } finally {
+      await s.game.close();
+    }
+  });
 });

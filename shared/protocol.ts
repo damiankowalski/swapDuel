@@ -3,8 +3,8 @@
 import { AMMO_INTERVAL, SNOWBALL_SPEED } from './constants.ts';
 import { isMapId, MAX_ARENA_HALF, type MapId } from './maps.ts';
 
-/** Bump on every incompatible change; client and server come from the same build. v2: snowballs; v3: match rules; v4: arenas; v5: reconnect. */
-export const PROTOCOL_VERSION = 5;
+/** Bump on every incompatible change; client and server come from the same build. v2: snowballs; v3: match rules; v4: arenas; v5: reconnect; v6: room cool-down. */
+export const PROTOCOL_VERSION = 6;
 export const TICK_RATE = 30;
 export const TICK_DT = 1 / TICK_RATE;
 /** Largest frame the server accepts (bytes). */
@@ -42,7 +42,7 @@ export type GameEvent =
   | { k: 'fall'; who: Who }
   | { k: 'spawn'; who: Who; x: number; z: number };
 
-export type RejectReason = 'version' | 'busy' | 'full' | 'bad_code' | 'timeout' | 'protocol';
+export type RejectReason = 'version' | 'busy' | 'full' | 'bad_code' | 'timeout' | 'protocol' | 'cooldown';
 export type EndReason = 'opponent_left' | 'time_limit' | 'idle' | 'room_expired' | 'server_shutdown';
 
 // ---------- Client -> server ----------
@@ -61,7 +61,9 @@ export type ClientMessage =
 // ---------- Server -> client ----------
 export type ServerMessage =
   | { t: 'welcome'; v: number; hz: number }
-  | { t: 'reject'; reason: RejectReason }
+  | { t: 'reject'; reason: Exclude<RejectReason, 'cooldown'> }
+  /** Your last room closed unplayed: you may create another in `s` seconds. */
+  | { t: 'reject'; reason: 'cooldown'; s: number }
   /** You have a seat. `token` is the secret that lets you take it back after a dropped connection. */
   | { t: 'room'; code: string; seat: 0 | 1; token: string }
   /**
@@ -207,7 +209,8 @@ function parseEvent(v: unknown): GameEvent | null {
   return null;
 }
 
-const REJECT_REASONS: readonly RejectReason[] = ['version', 'busy', 'full', 'bad_code', 'timeout', 'protocol'];
+type PlainRejectReason = Exclude<RejectReason, 'cooldown'>;
+const REJECT_REASONS: readonly PlainRejectReason[] = ['version', 'busy', 'full', 'bad_code', 'timeout', 'protocol'];
 const END_REASONS: readonly EndReason[] = ['opponent_left', 'time_limit', 'idle', 'room_expired', 'server_shutdown'];
 
 /** Parses one frame from the server; the client ignores anything invalid. */
@@ -224,8 +227,9 @@ export function parseServerMessage(text: string): ServerMessage | null {
     case 'welcome':
       return isInt(m['v'], 0, 1_000_000) && isInt(m['hz'], 1, 240) ? { t: 'welcome', v: m['v'], hz: m['hz'] } : null;
     case 'reject':
-      return REJECT_REASONS.includes(m['reason'] as RejectReason)
-        ? { t: 'reject', reason: m['reason'] as RejectReason }
+      if (m['reason'] === 'cooldown') return isInt(m['s'], 0, 3600) ? { t: 'reject', reason: 'cooldown', s: m['s'] } : null;
+      return REJECT_REASONS.includes(m['reason'] as PlainRejectReason)
+        ? { t: 'reject', reason: m['reason'] as PlainRejectReason }
         : null;
     case 'room':
       return isRoomCode(m['code']) && (m['seat'] === 0 || m['seat'] === 1) && isResumeToken(m['token'])
